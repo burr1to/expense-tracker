@@ -182,7 +182,7 @@ body[data-hide-amounts="true"] :is(.toast-amount, .log-amount, .log-money)::afte
 .entry-form .entry-password-input { min-height: 0; }
 .entry-form .mantine-Input-input::placeholder, .entry-password-input::placeholder { color: color-mix(in srgb, var(--muted) 78%, var(--paper-strong)); -webkit-text-fill-color: color-mix(in srgb, var(--muted) 78%, var(--paper-strong)); opacity: 1; }
 .entry-password-field { position: relative; }
-.entry-forgot { position: absolute; top: -8px; right: -4px; min-height: 36px !important; padding-inline: 4px; font-size: var(--text-small); }
+.entry-forgot { display: flex; justify-content: flex-end; align-items: center; gap: 6px; width: 100%; margin-top: 2px; min-height: 36px !important; padding-inline: 4px; font-size: var(--text-small); text-align: right; }
 .entry-submit { width: 100%; min-height: 50px !important; margin-top: 6px; border-radius: 10px; background: var(--blue-dark); font-size: 15.5px; box-shadow: 0 1px 2px rgba(36,51,43,.18), 0 6px 16px -6px rgba(36,51,43,.35); }
 .entry-submit:hover:not(:disabled) { background: var(--ink); }
 .entry-recovery-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--muted); font-size: var(--text-small); line-height: 1.45; }
@@ -1663,7 +1663,7 @@ body[data-hide-amounts="true"] :is(.amount, .map-amount, .summary-strip strong, 
 #security-heading, #customizations-heading, #add-account, #add-budget { scroll-margin-top: 18px; }
 
 @media (min-width: 641px) {
-  .onboarding-guide-shell { padding: 18px clamp(20px, 2.5vw, 38px) 0; }
+  .onboarding-guide-shell { padding: 76px clamp(20px, 2.5vw, 38px) 0; } /* clears the floating action cluster (top 18 + 40), so its dismiss button isn't covered */
   .onboarding-guide-heading { grid-template-columns: 36px minmax(0, 1fr) 32px; padding: 9px 12px; }
   .onboarding-guide-body { padding: 16px; }
   .onboarding-steps li { grid-template-columns: 34px minmax(0, 1fr) auto; padding: 9px 0; }
