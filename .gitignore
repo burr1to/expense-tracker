@@ -19,3 +19,4 @@ artifacts/
 .agents/
 .impeccable/
 outputs/
+.worktreeinclude
