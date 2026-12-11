@@ -24,10 +24,10 @@ export async function GET() {
     where: { userId, status: "pending" },
     orderBy: { receivedAt: "desc" },
     take: 100,
-    select: { id: true, source: true, text: true, sourceApp: true, receivedAt: true, grant: { select: { client: { select: { name: true } } } } },
+    select: { id: true, source: true, text: true, sourceApp: true, receivedAt: true, grant: { select: { name: true, client: { select: { name: true } } } } },
   });
   return NextResponse.json({
-    drafts: drafts.map((draft) => ({ id: draft.id, source: draft.source, text: draft.text, sourceApp: draft.sourceApp, receivedAt: draft.receivedAt.toISOString(), agent: draft.grant?.client.name ?? "An app" })),
+    drafts: drafts.map((draft) => ({ id: draft.id, source: draft.source, text: draft.text, sourceApp: draft.sourceApp, receivedAt: draft.receivedAt.toISOString(), agent: draft.grant?.client?.name ?? draft.grant?.name ?? "An app" })),
   }, { headers: noStore });
 }
 

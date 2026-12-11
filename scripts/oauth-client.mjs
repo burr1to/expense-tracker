@@ -17,7 +17,7 @@ import pg from "pg";
 // Reads .env when present, without a dotenv dependency (Node 24).
 try { process.loadEnvFile(); } catch { /* no .env: rely on the environment */ }
 
-const SCOPES = new Set(["ledger:read", "ledger:draft", "ledger:write"]);
+const SCOPES = new Set(["reports:read", "ledger:read", "ledger:draft", "ledger:write"]);
 const [command, ...rest] = process.argv.slice(2);
 const { values } = parseArgs({ args: rest, options: { name: { type: "string" }, "redirect-uri": { type: "string" }, scopes: { type: "string" }, "client-id": { type: "string" } } });
 

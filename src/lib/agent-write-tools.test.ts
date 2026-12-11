@@ -9,7 +9,7 @@ vi.mock("./receipt-storage", () => ({}));
 
 const { ledgerWriteTools } = await import("./agent-write-tools");
 
-const principal = { userId: "u1", grantId: "g1", clientName: "Muse", scopes: ["ledger:write" as const] };
+const principal = { userId: "u1", grantId: "g1", clientName: "Muse", kind: "oauth" as const, scopes: ["ledger:write" as const] };
 const call = (name: string, args: Record<string, unknown>): JsonRpcRequest => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
 const logged = [{ title: "Added an expense", subject: "Viral Mart", changes: [] }];
 

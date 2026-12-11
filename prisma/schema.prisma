@@ -538,36 +538,55 @@ model AiUsage {
 
 /// A third-party app allowed to ask for access to a user's ledger, such as Muse. Clients are
 /// registered by an operator script, never by an open registration endpoint.
+/// An app that may ask a user to connect. "operator" clients come from scripts/oauth-client.mjs;
+/// "dynamic" ones registered themselves (RFC 7591) and are public clients unless they asked for a secret.
 model OAuthClient {
-  id               String       @id @default(cuid())
-  clientId         String       @unique
-  name             String
-  clientSecretHash String
-  redirectUris     String[]
-  scopes           String[]
-  disabled         Boolean      @default(false)
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
-  grants           OAuthGrant[]
+  id                 String       @id @default(cuid())
+  clientId           String       @unique
+  name               String
+  /// Null for public clients (token_endpoint_auth_method "none"), which rely on PKCE alone.
+  clientSecretHash   String?
+  redirectUris       String[]
+  scopes             String[]
+  disabled           Boolean      @default(false)
+  registration       String       @default("operator")
+  /// SHA-256 of the registering IP, only to rate-limit open registration.
+  registeredFromHash String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  grants             OAuthGrant[]
+
+  @@index([registration, createdAt])
 }
 
-/// One user's approval of one client: the "connected app" they can revoke from Settings.
+/// One agent's access to one user's ledger, listed under Settings → Security → Agent access.
+/// kind "oauth": a user's approval of an OAuthClient, used through OAuthToken pairs.
+/// kind "token": a personal access token the user created; the bearer value's hash lives here.
 model OAuthGrant {
   id         String        @id @default(cuid())
   userId     String
-  clientId   String
+  kind       String        @default("oauth")
+  clientId   String?
+  /// The user's label for a personal access token.
+  name       String?
+  tokenHash  String?       @unique
+  /// The last characters of a personal access token, so the user can tell tokens apart.
+  tokenHint  String?
   scopes     String[]
+  /// When access ends. Required for any grant that includes ledger:write.
+  expiresAt  DateTime?
   lastUsedAt DateTime?
   revokedAt  DateTime?
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
   user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  client     OAuthClient   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client     OAuthClient?  @relation(fields: [clientId], references: [id], onDelete: Cascade)
   codes      OAuthCode[]
   tokens     OAuthToken[]
   drafts     AgentDraft[]
 
   @@unique([userId, clientId])
+  @@index([userId, kind])
 }
 
 /// A single-use authorization code. Only its SHA-256 hash is stored.

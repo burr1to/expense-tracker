@@ -63,8 +63,14 @@ function categoryName(category: string, custom: readonly CustomCategory[]) {
   return getCategory(category, custom).label;
 }
 
+/**
+ * Tools that read the ledger. Those scoped reports:read are the "summaries only" level: totals,
+ * plans and trends, never individual entries, notes, places or account numbers. They trim their
+ * own output when the connection lacks ledger:read.
+ */
 export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): ToolDefinition[] {
   const userId = principal.userId;
+  const fullRead = principal.scopes.includes("ledger:read");
   // One snapshot per request: several tools in one call share it, and it is never cached across requests.
   let cached: Promise<Snapshot> | null = null;
   const snapshot = () => (cached ??= loadLedger(userId).then((data) => JSON.parse(JSON.stringify(serialize(data))) as Snapshot));
@@ -80,7 +86,7 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
     name: "get_ledger_context",
     title: "Ledger context",
     description: "Start here. The user's name, currency, calendar (AD or BS), today's date in Nepal, every category, payment account and group id, saved places, and household sharing. Amounts everywhere are { minor, text }: minor is exact 1/100 units.",
-    scope: "ledger:read",
+    scope: "reports:read",
     readOnly: true,
     input: z.object({}).strict(),
     run: async () => {
@@ -98,9 +104,10 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
           ...data.customCategories.map((category) => ({ id: category.id, name: category.name, kind: category.kind, custom: true })),
         ],
         subcategories: data.customSubcategories.map((item) => ({ category: item.categoryId, name: item.name })),
-        accounts: data.paymentAccounts.map((account) => ({ id: account.id, name: paymentAccountLabel(account), type: account.type, account_tail: account.accountTail ?? null, shared: Boolean(account.shared), mine: account.userId === userId })),
+        accounts: data.paymentAccounts.map((account) => ({ id: account.id, name: paymentAccountLabel(account), type: account.type, ...(fullRead ? { account_tail: account.accountTail ?? null } : {}), shared: Boolean(account.shared), mine: account.userId === userId })),
         groups: data.transactionGroups.map((group) => ({ id: group.id, name: group.name, from: group.startOn, to: group.endOn })),
-        saved_places: data.savedPlaces.map((place) => ({ id: place.id, name: place.name, address: place.address })),
+        ...(fullRead ? { saved_places: data.savedPlaces.map((place) => ({ id: place.id, name: place.name, address: place.address })) } : {}),
+        ...(fullRead ? {} : { access: "Summaries only: totals, budgets, goals and forecasts. Individual entries, notes, places and account numbers are not shared with this connection." }),
         transactions_on_record: data.transactions.length,
         first_entry_on: data.transactions.at(-1)?.occurredOn ?? null,
       };
@@ -183,13 +190,14 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
     name: "get_monthly_report",
     title: "Monthly report",
     description: "The same report as the app's PDF: income, spending, net and savings rate with change from the previous period; spending and income by category and subcategory; budgets used; each account's movement and balance; transfers; dues due or settled; recurring entries. Works for a running month too (numbers so far).",
-    scope: "ledger:read",
+    scope: "reports:read",
     readOnly: true,
     input: z.object({
       period: z.string().trim().refine(isReportPeriodKey, "Use YYYY-MM, BS:YYYY-MM or FY:YYYY-YY.").optional().describe("A month (2026-10), a Bikram Sambat month (BS:2083-06) or a Nepali fiscal year (FY:2082-83). Defaults to last month."),
-      include_transactions: z.boolean().optional().describe("Also list every entry in the period. Default false."),
+      include_transactions: z.boolean().optional().describe("Also list every entry in the period. Default false. Needs full ledger access."),
     }).strict(),
     run: async (input) => {
+      if (input.include_transactions && !fullRead) throw new ToolInputError("This connection has summaries-only access, so individual entries can't be listed. Ask without include_transactions.");
       const { data } = await context();
       const period = input.period ?? storageMonthKey(addMonthsToKey(currentMonthKey(data.profile.calendarSystem), -1));
       const report = await loadMonthlyReport(db, userId, period);
@@ -207,9 +215,9 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
         spending_by_subcategory: group(report.subcategories),
         budgets: report.budgets.map((row) => ({ category: row.categoryLabel, limit: money(row.amountMinor), spent: money(row.spentMinor), remaining: money(row.remainingMinor), used_percent: row.usedPercentage })),
         accounts: report.accounts.map((row) => ({ account: row.label, income: money(row.incomeMinor), spending: money(row.expenseMinor), transfers_in: money(row.transfersInMinor), transfers_out: money(row.transfersOutMinor), balance_now: money(row.balanceMinor) })),
-        transfers: report.transfers.map((row) => ({ date: row.occurredOn, amount: money(row.amountMinor), note: row.note })),
+        ...(fullRead ? { transfers: report.transfers.map((row) => ({ date: row.occurredOn, amount: money(row.amountMinor), note: row.note })) } : {}),
         dues: report.dues.map((row) => ({ title: row.title, kind: row.kind, amount: money(row.amountMinor), paid: money(row.paidMinor), due_on: row.dueOn, status: row.status, completed_on: row.completedOn })),
-        recurring: report.recurring.map((row) => ({ kind: row.kind, category: row.categoryLabel, amount: money(row.amountMinor), note: row.note, schedule: row.scheduleLabel, next_due_on: row.nextDueOn })),
+        recurring: report.recurring.map((row) => ({ kind: row.kind, category: row.categoryLabel, amount: money(row.amountMinor), ...(fullRead ? { note: row.note } : {}), schedule: row.scheduleLabel, next_due_on: row.nextDueOn })),
         ...(input.include_transactions ? { transactions: report.transactions.map((row) => ({ id: row.id, date: row.occurredOn, kind: row.kind, category: row.categoryLabel, subcategory: row.subcategory, amount: money(row.amountMinor), note: row.note })) } : {}),
       };
     },
@@ -219,7 +227,7 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
     name: "get_month_overview",
     title: "Month overview and what needs attention",
     description: "The dashboard for a month, with what to work on: spending against budget or last month, where the month is heading (projected net), safe-to-spend until the next payday, budgets at risk, bills and dues coming up, recurring entries waiting for confirmation, and the app's own insights (unusual spending, busiest day, biggest category changes).",
-    scope: "ledger:read",
+    scope: "reports:read",
     readOnly: true,
     input: z.object({ month: monthInput.optional().describe("Defaults to the current month.") }).strict(),
     run: async (input) => {
@@ -260,7 +268,7 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
           budget: isAllSpendingBudget(item.budget) ? "All spending" : budgetLabel(item.budget.category, customCategories), tone: item.tone,
           spent: money(item.spentMinor), projected: money(item.projectedMinor), limit: money(item.budget.amountMinor), projected_percent: item.projectedPercentage, alert: `${item.alertTitle}. ${item.alertDetail}`,
         })),
-        recurring_awaiting_confirmation: recurringEntries.filter((entry) => entry.active && entry.nextDueOn <= today).map((entry) => ({ id: entry.id, kind: entry.kind, category: category(entry.category), amount: money(entry.amountMinor), due_on: entry.nextDueOn, note: entry.note })),
+        recurring_awaiting_confirmation: recurringEntries.filter((entry) => entry.active && entry.nextDueOn <= today).map((entry) => ({ id: entry.id, kind: entry.kind, category: category(entry.category), amount: money(entry.amountMinor), due_on: entry.nextDueOn, ...(fullRead ? { note: entry.note } : {}) })),
         dues_overdue_or_today: dueItems.filter((item) => item.status === "open" && dueUrgency(item, today) !== "later").map((item) => ({ id: item.id, title: item.title, kind: item.kind, person: item.person, remaining: money(dueRemaining(item)), due_on: item.dueOn })),
         // As on the dashboard: the pace-only projection insight is a second, different estimate of `net`, so it is left out.
         insights: insights.filter((item) => item.id !== "projection").map((item) => ({ tone: item.tone, title: item.title, detail: item.detail, amount: item.amountMinor === undefined ? null : money(item.amountMinor) })),
@@ -299,7 +307,7 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
     name: "get_budgets",
     title: "Budgets",
     description: "A month's budgets with pacing: spent, upcoming bills, projected end-of-month, daily allowance left and a health tone. Also spending in categories with no budget, and last month's limits and actuals for planning the next one.",
-    scope: "ledger:read",
+    scope: "reports:read",
     readOnly: true,
     input: z.object({ month: monthInput.optional().describe("Defaults to the current month.") }).strict(),
     run: async (input) => {
@@ -393,7 +401,7 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
     name: "get_savings_goals",
     title: "Savings goals",
     description: "Savings goals with target, saved so far, percent, target date and the monthly amount needed to get there on time.",
-    scope: "ledger:read",
+    scope: "reports:read",
     readOnly: true,
     input: z.object({}).strict(),
     run: async () => {
@@ -417,7 +425,7 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
     name: "get_cash_forecast",
     title: "Cash forecast",
     description: "Projected balance across tracked accounts for the coming days: scheduled income and bills, open dues, and the recent daily spending pace. Shows the lowest point and when it happens.",
-    scope: "ledger:read",
+    scope: "reports:read",
     readOnly: true,
     input: z.object({ days: z.number().int().min(7).max(90).optional().describe("Default 30.") }).strict(),
     run: async (input) => {
