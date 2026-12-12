@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { clientCredentials } from "../../../../lib/agent-oauth";
 import { authenticateClient, exchangeCode, OAuthError, refreshTokens } from "../../../../lib/agent-oauth-store";
+import { corsPreflight, withCors } from "../../../../lib/oauth-cors";
 import { getPrisma } from "../../../../lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ async function readForm(request: Request) {
   return new URLSearchParams(await request.text());
 }
 
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     const body = await readForm(request);
     const db = getPrisma();
@@ -46,3 +47,9 @@ export async function POST(request: Request) {
     return oauthError("server_error", "The token could not be issued. Try again.", 500);
   }
 }
+
+export async function POST(request: Request) {
+  return withCors(await handle(request));
+}
+
+export const OPTIONS = corsPreflight;

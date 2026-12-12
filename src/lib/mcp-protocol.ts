@@ -14,6 +14,7 @@ export const SERVER_INSTRUCTIONS = [
   "SaveYoRupee is the user's personal expense ledger (dates in Nepal time; months can be AD like 2026-10 or Bikram Sambat like BS:2083-06).",
   "Amounts are { minor, text }: minor is exact 1/100 units, text is ready to read. Loans and repayments are never income or spending.",
   "Call get_ledger_context first for ids, currency, calendar and today's date.",
+  "A connection with summaries-only access (reports:read) sees totals, budgets, goals and forecasts but no individual entries, notes, places or account numbers; tools it can't use are not listed.",
   "For a monthly report use get_monthly_report (last month by default). For what needs attention now use get_month_overview, then get_budgets, get_dues, get_recurring and get_cash_forecast for detail.",
   "Use send_for_review when a bank or wallet notification, or something the user says, describes money moving. It never writes to the ledger: the user reviews each one in the app before it is saved.",
   "With ledger:write you may instead save entries directly: add_transaction, edit_transaction, recategorize_transactions, delete_transaction, add_transfer and delete_transfer. Pass draft_id when saving a message from the review queue, so it leaves the queue. Every change is recorded in the user's Logs under your name.",

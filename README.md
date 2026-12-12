@@ -198,46 +198,64 @@ Amounts show in NPR, USD or AUD, with no currency conversion.
 
 <br>
 
-An assistant such as Muse can read your ledger and send bank or wallet notifications for you to review, through the MCP endpoint at `/api/mcp`. It can't add, edit or delete entries: each message waits on Home under "messages from Muse" and only becomes an entry when you save it. You can see and disconnect apps in Settings → Security → Connected apps.
+AI agents can use your ledger through the MCP endpoint at `/api/mcp`. Manage them in **Settings → Security → Agent access**, which shows the server URL, every connected app and token, when each was last used, and when it expires.
 
-Access uses OAuth 2.1: authorization code with S256 PKCE, a consent screen every time, rotating refresh tokens (reusing one revokes the connection), and only SHA-256 hashes of codes, tokens and secrets are stored. There's no open registration. Register each app once:
+There are two ways to connect:
+
+- **Apps that sign in for you** (Claude, ChatGPT, Cursor and VS Code connectors, Muse). Give them the server URL. They register themselves, open SaveYoRupee, and you choose what to allow on the consent screen. You can grant less than the app asked for.
+- **Agents that take a token** (Claude Code, Codex, Claude Desktop through `mcp-remote`, scripts). Create a token under Agent access, choose its access level and expiry, and copy it once. The reveal screen has setup snippets for each client. Send it as `Authorization: Bearer syr_pat_…`.
+
+| Access level | Scopes | What the agent can do |
+|---|---|---|
+| Summaries only | `reports:read` | Monthly reports, budgets, goals and forecasts. No individual entries, notes, places or account numbers |
+| Read only | `ledger:read` | Everything in the ledger (includes `reports:read`) |
+| Read and suggest | `ledger:read ledger:draft` | Also send messages that wait for your review |
+| Full access | `+ ledger:write` | Also add, edit and delete entries directly |
+
+Writing access needs your password and lasts at most 90 days, for tokens and connected apps alike. After five wrong passwords in 15 minutes, writing access is refused until the window passes, and each attempt shows in Logs. Every change an agent makes appears in Logs under its name. You can have up to 10 active tokens; replacing a token's value or deleting it stops the old value on its next request.
+
+OAuth follows 2.1: authorization code with S256 PKCE, a consent screen every time, rotating refresh tokens (reusing one revokes the connection), RFC 7591 dynamic registration (public clients use PKCE with no secret), RFC 8252 loopback redirects on any port, and only SHA-256 hashes of codes, tokens and secrets are stored. Apps that registered themselves are marked "self-registered" on the consent screen and in Settings, and unused ones are removed after 30 days. Registration is limited to 10 per address per hour.
+
+You can still register a trusted app yourself. It then shows as verified:
 
 ```bash
 npm run db:deploy
 DATABASE_URL=… node scripts/oauth-client.mjs create --name Muse --redirect-uri <the app's OAuth callback URL>
 ```
 
-It prints `client_id` and `client_secret` once. Give the app:
+It prints `client_id` and `client_secret` once. Use `rotate-secret`, `add-redirect`, `set-scopes`, `disable` and `list` to manage clients later.
 
 | Setting | Value |
 |---|---|
+| MCP URL (resource) | `<BETTER_AUTH_URL>/api/mcp` |
 | Authorize endpoint | `<BETTER_AUTH_URL>/oauth/authorize` |
 | Token endpoint | `<BETTER_AUTH_URL>/api/oauth/token` |
-| Resource / MCP URL | `<BETTER_AUTH_URL>/api/mcp` |
-| Scopes | `ledger:read ledger:draft` |
-| Client auth | `client_secret_basic` (or `client_secret_post`) |
+| Registration endpoint | `<BETTER_AUTH_URL>/api/oauth/register` |
+| Scopes | `reports:read ledger:read ledger:draft ledger:write` |
 
-Discovery documents are at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/api/mcp`. Use `rotate-secret`, `add-redirect`, `disable` and `list` to manage clients later.
+Discovery documents are at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/api/mcp`.
 
-Read tools (`ledger:read`) use the same code as the app's screens and PDF report, so the numbers always agree. Amounts come as `{ minor, text }`; months as `YYYY-MM` or `BS:YYYY-MM`.
+Read tools use the same code as the app's screens and PDF report, so the numbers always agree. Those marked ★ also work with summaries only (`reports:read`), with entries, notes, places and account numbers left out. Amounts come as `{ minor, text }`; months as `YYYY-MM` or `BS:YYYY-MM`.
 
 | Tool | What it answers |
 |---|---|
-| `get_ledger_context` | Currency, calendar, today, and the ids for categories, accounts, groups and places |
+| `get_ledger_context` ★ | Currency, calendar, today, and the ids for categories, accounts, groups and places |
 | `list_transactions`, `list_transfers` | Entries and transfers, filtered by date, category, account, group, amount or text |
-| `get_monthly_report` | The PDF report as data, for a month, BS month or fiscal year (`FY:2082-83`) |
-| `get_month_overview` | What needs attention: spending vs budget, projected net, safe to spend, budgets at risk, overdue dues, unconfirmed bills |
+| `get_monthly_report` ★ | The PDF report as data, for a month, BS month or fiscal year (`FY:2082-83`) |
+| `get_month_overview` ★ | What needs attention: spending vs budget, projected net, safe to spend, budgets at risk, overdue dues, unconfirmed bills |
 | `get_accounts` | Balance per account, the total, and the last reconciliation |
-| `get_budgets` | Pacing, unbudgeted spending, and last month's limits and actuals |
+| `get_budgets` ★ | Pacing, unbudgeted spending, and last month's limits and actuals |
 | `get_dues` | Bills, loans and money owed, with a payoff plan |
 | `get_recurring` | Salary, rent and subscriptions, and what's due soon |
-| `get_savings_goals` | Progress and the monthly amount needed |
-| `get_cash_forecast` | Projected balance and its lowest point (7–90 days) |
+| `get_savings_goals` ★ | Progress and the monthly amount needed |
+| `get_cash_forecast` ★ | Projected balance and its lowest point (7–90 days) |
 | `get_place_trends` | Where spending changed most, place by place |
 | `list_groups` | Trips and events with their totals |
 | `get_milestones`, `get_activity_log` | Wins, and what changed recently |
 
 Draft tools (`ledger:draft`): `send_for_review` and `list_review_queue`. One-time-code messages are refused, each notification is queued only once, and unreviewed messages are dropped after 30 days.
+
+Write tools (`ledger:write`): `add_transaction`, `edit_transaction`, `recategorize_transactions`, `delete_transaction`, `add_transfer` and `delete_transfer`.
 
 </details>
 
