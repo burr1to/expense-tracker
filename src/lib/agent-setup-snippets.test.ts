@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mcpUrl, setupSnippets } from "./agent-setup-snippets";
 
 const url = mcpUrl("https://ledger.example/");
-const token = "syr_pat_abc-DEF_123";
+const token = "syr_pat_example";
 
 describe("setupSnippets", () => {
   const snippets = Object.fromEntries(setupSnippets(url, token).map((snippet) => [snippet.id, snippet.code]));
