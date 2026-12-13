@@ -188,7 +188,7 @@ p { text-wrap: pretty; }
 .icon-button:disabled { opacity: .55; cursor: wait; }
 
 .settings-form > label, .field-row > label { display: grid; gap: 7px; font-size: var(--text-body); font-weight: 700; }
-.settings-form input:not(.mantine-Input-input), .settings-form select, .field-row input:not(.mantine-Input-input) { width: 100%; min-height: 48px; border: 1px solid var(--line); background: var(--paper-strong); border-radius: 9px; padding: 0 13px; color: var(--ink); }
+.settings-form input:not([class*="mantine-"]), .settings-form select, .field-row input:not([class*="mantine-"]) { width: 100%; min-height: 48px; border: 1px solid var(--line); background: var(--paper-strong); border-radius: 9px; padding: 0 13px; color: var(--ink); }
 .auth-password-toggle { color: #7b828c; }
 .auth-password-toggle:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .form-error, .form-success { border-radius: 9px; padding: 11px 12px; font-size: var(--text-body); }
@@ -401,7 +401,7 @@ p { text-wrap: pretty; }
    import ones turn into icons when even a full row is too narrow, so no label ever wraps. */
 /* Clears the floating search, reminders and privacy buttons fixed at the top right. */
 .transaction-actions { display: grid; justify-items: end; gap: 9px; }
-.stack-form input:not(.mantine-Input-input), .stack-form select, .category-creator input:not(.mantine-Input-input), .category-creator select { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper-strong); color: var(--ink); }
+.stack-form input:not([class*="mantine-"]), .stack-form select, .category-creator input:not([class*="mantine-"]), .category-creator select { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper-strong); color: var(--ink); }
 .import-dialog { width: min(720px, 100%); max-height: calc(100vh - 40px); overflow: auto; background: var(--paper); border-radius: 18px; padding: 26px; box-shadow: var(--shadow); }
 .import-dialog header { display: flex; justify-content: space-between; }
 .import-dialog h2 { margin: 0; }

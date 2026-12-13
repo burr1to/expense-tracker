@@ -10,6 +10,7 @@ import {
   ListBullets,
   MapTrifold,
   Plus,
+  SidebarSimple,
   SignOut,
   SquaresFour,
   UserCircle,
@@ -17,7 +18,7 @@ import {
 } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
 import { appRoutes } from "../lib/routes";
@@ -35,6 +36,28 @@ const primary: { id: AppView; label: string; icon: NavIcon }[] = [
   { id: "transactions", label: "Transactions", icon: ListBullets },
   { id: "accounts", label: "Accounts", icon: Wallet },
 ];
+
+const COLLAPSED_KEY = "syr:sidebar-collapsed";
+
+const collapsedListeners = new Set<() => void>();
+let collapsedFallback = false; // used when storage is blocked, so the toggle still works for this visit
+
+function readCollapsed() {
+  try { return window.localStorage.getItem(COLLAPSED_KEY) === "1"; } catch { return collapsedFallback; }
+}
+
+function writeCollapsed(next: boolean) {
+  collapsedFallback = next;
+  try { window.localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0"); } catch { /* fallback above */ }
+  collapsedListeners.forEach((listener) => listener());
+}
+
+function subscribeCollapsed(listener: () => void) {
+  collapsedListeners.add(listener);
+  const onStorage = (event: StorageEvent) => { if (event.key === COLLAPSED_KEY) listener(); };
+  window.addEventListener("storage", onStorage);
+  return () => { collapsedListeners.delete(listener); window.removeEventListener("storage", onStorage); };
+}
 
 const more: { id: AppView | "groups"; label: string; hint: string; icon: NavIcon; href: string }[] = [
   { id: "plan", label: "Plan", hint: "Budgets, goals and safe to spend", icon: Flag, href: appRoutes.plan },
@@ -57,6 +80,8 @@ interface AppShellProps {
 
 export function AppShell({ view, onAdd, onSignOut, signingOut, children }: AppShellProps) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
+  const toggleCollapsed = () => writeCollapsed(!collapsed);
   const router = useRouter();
   const { user } = useAuth();
   const onGroups = usePathname()?.startsWith(GROUPS_HREF) ?? false;
@@ -74,25 +99,28 @@ export function AppShell({ view, onAdd, onSignOut, signingOut, children }: AppSh
   const signOutLabel = signingOut ? "Signing out…" : "Sign out";
 
   return (
-    <div className="app-frame v2-frame">
+    <div className={collapsed ? "app-frame v2-frame is-sidebar-collapsed" : "app-frame v2-frame"}>
       <aside className="v2-sidebar" aria-label="Primary navigation">
-        <div className="v2-brand"><BrandIcon size={34} /><span>SaveYoRupee</span></div>
-        <button type="button" className="v2-sidebar-add" onClick={onAdd}><Plus size={19} weight="bold" />Add entries</button>
+        <div className="v2-brand"><BrandIcon size={34} /><span className="v2-side-label">SaveYoRupee</span></div>
+        <button type="button" className="v2-sidebar-add" onClick={onAdd} aria-label="Add entries" title={collapsed ? "Add entries" : undefined}><Plus size={19} weight="bold" /><span className="v2-side-label">Add entries</span></button>
         <nav className="v2-sidebar-nav" aria-label="Main">
           {primary.map(({ id, label, icon: Icon }) => (
-            <Link key={id} href={appRoutes[id]} className={isActive(id) ? "v2-side-link active" : "v2-side-link"} aria-current={isActive(id) ? "page" : undefined}>
-              <Icon size={22} weight={isActive(id) ? "fill" : "regular"} />{label}
+            <Link key={id} href={appRoutes[id]} className={isActive(id) ? "v2-side-link active" : "v2-side-link"} aria-current={isActive(id) ? "page" : undefined} title={collapsed ? label : undefined}>
+              <Icon size={22} weight={isActive(id) ? "fill" : "regular"} /><span className="v2-side-label">{label}</span>
             </Link>
           ))}
         </nav>
         <nav className="v2-sidebar-more" aria-label="More">
           <span className="v2-side-heading">More</span>
           {more.map(({ id, label, icon: Icon, href }) => (
-            <Link key={id} href={href} className={isActive(id) ? "v2-side-sublink active" : "v2-side-sublink"} aria-current={isActive(id) ? "page" : undefined}>
-              <Icon size={19} weight={isActive(id) ? "fill" : "regular"} />{label}
+            <Link key={id} href={href} className={isActive(id) ? "v2-side-sublink active" : "v2-side-sublink"} aria-current={isActive(id) ? "page" : undefined} title={collapsed ? label : undefined}>
+              <Icon size={19} weight={isActive(id) ? "fill" : "regular"} /><span className="v2-side-label">{label}</span>
             </Link>
           ))}
         </nav>
+        <button type="button" className="v2-side-sublink v2-side-collapse" onClick={toggleCollapsed} aria-expanded={!collapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : undefined}>
+          <SidebarSimple size={19} /><span className="v2-side-label">Collapse</span>
+        </button>
         <div className="v2-side-user">
           <span className="v2-avatar" aria-hidden="true">{(user?.name || user?.email || "?").slice(0, 1).toUpperCase()}</span>
           <span className="v2-side-user-copy" title={user?.email || undefined}><strong>{user?.name || "Your ledger"}</strong>{user?.email && <small>{user.email}</small>}</span>
