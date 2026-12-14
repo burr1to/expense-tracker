@@ -48,4 +48,4 @@ export async function confirmPassword(userId: string, requestHeaders: Headers, p
   return { ok: false, reason: "wrong" };
 }
 
-export const PASSWORD_LOCKED_MESSAGE = `Too many wrong passwords. Try again in ${PASSWORD_WINDOW_MINUTES} minutes.`;
+export const TOO_MANY_ATTEMPTS_MESSAGE = `Too many wrong passwords. Try again in ${PASSWORD_WINDOW_MINUTES} minutes.`;

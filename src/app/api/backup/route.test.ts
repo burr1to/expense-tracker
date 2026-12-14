@@ -58,7 +58,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock("server-only", () => ({}));
-vi.mock("../../../lib/password-check", () => ({ confirmPassword: vi.fn(async () => ({ ok: true })), PASSWORD_LOCKED_MESSAGE: "Too many wrong passwords." }));
+vi.mock("../../../lib/password-check", () => ({ confirmPassword: vi.fn(async () => ({ ok: true })), TOO_MANY_ATTEMPTS_MESSAGE: "Too many wrong passwords." }));
 vi.mock("../../../lib/auth", () => ({
   auth: { api: { verifyPassword: vi.fn(async () => ({ status: true })) } },
   getAuthenticatedSession: vi.fn(async () => ({ user: { id: "user-1" } })),

@@ -3,7 +3,7 @@ import "server-only";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { getAuthenticatedSession } from "./auth";
-import { confirmPassword, PASSWORD_LOCKED_MESSAGE } from "./password-check";
+import { confirmPassword, TOO_MANY_ATTEMPTS_MESSAGE } from "./password-check";
 
 /** Shared plumbing for the Settings → Agent access routes, which only a signed-in browser may call. */
 
@@ -39,7 +39,7 @@ export async function checkPassword(userId: string, requestHeaders: Headers, pas
 
 export const PASSWORD_REQUIRED = { error: "Enter your password to give an agent writing access.", needsPassword: true } as const;
 export const PASSWORD_WRONG = { error: "That password didn’t match.", needsPassword: true } as const;
-export const PASSWORD_LOCKED = { error: PASSWORD_LOCKED_MESSAGE, needsPassword: true } as const;
+export const PASSWORD_LOCKED = { error: TOO_MANY_ATTEMPTS_MESSAGE, needsPassword: true } as const;
 
 export async function readJson(request: Request) {
   return request.json().catch(() => null);

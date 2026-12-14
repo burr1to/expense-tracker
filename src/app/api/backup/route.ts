@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthenticatedSession } from "../../../lib/auth";
-import { confirmPassword, PASSWORD_LOCKED_MESSAGE } from "../../../lib/password-check";
+import { confirmPassword, TOO_MANY_ATTEMPTS_MESSAGE } from "../../../lib/password-check";
 import { recordActivity } from "../../../lib/activity-recorder";
 import {
   BACKUP_MAX_BYTES,
@@ -327,7 +327,7 @@ export async function POST(request: Request) {
     if (backup.size > BACKUP_MAX_BYTES) return NextResponse.json({ error: "Keep backup files under 75 MB." }, { status: 413 });
     const passwordCheck = await confirmPassword(session.user.id, requestHeaders, password, "Wrong password while restoring a backup");
     if (!passwordCheck.ok) return passwordCheck.reason === "locked"
-      ? NextResponse.json({ error: PASSWORD_LOCKED_MESSAGE }, { status: 429 })
+      ? NextResponse.json({ error: TOO_MANY_ATTEMPTS_MESSAGE }, { status: 429 })
       : NextResponse.json({ error: "Password did not match." }, { status: 401 });
     const csv = await backup.text();
     const restored = await restoreBackup(session.user.id, csv);
