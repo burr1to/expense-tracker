@@ -39,20 +39,25 @@ export function AgentTokenReveal({ token, name, url, rotated, onClose }: { token
       {token && snippet && (
         <div className="agent-reveal">
           <p className="agent-reveal-warning" role="note"><WarningCircle size={18} weight="duotone" aria-hidden="true" /><span>Copy it now. SaveYoRupee keeps only a fingerprint, so this token can’t be shown again.{rotated ? " The old value has stopped working." : ""}</span></p>
-          <div className="agent-secret">
-            <code aria-label="Token">{token}</code>
-            <CopyButton value={token} label="Copy token" className="v2-button is-small is-primary" />
-          </div>
-          <div className="agent-setup">
-            <strong>Set up your agent</strong>
-            <SegmentedControl value={snippet.id} onChange={setClient} data={snippets.map((item) => ({ value: item.id, label: item.label }))} fullWidth className="agent-setup-tabs" />
-            <p className="agent-setup-where">{snippet.where}</p>
-            <div className="agent-code">
-              <pre><code>{snippet.code}</code></pre>
-              <CopyButton value={snippet.code} />
+          <section className="agent-reveal-section" aria-labelledby="agent-token-label">
+            <h3 id="agent-token-label" className="agent-reveal-heading">Your token</h3>
+            <div className="agent-secret">
+              <code aria-labelledby="agent-token-label">{token}</code>
+              <CopyButton value={token} label="Copy token" className="v2-button is-small is-primary" />
             </div>
-          </div>
-          <div className="agent-form-actions"><button type="button" className="v2-button is-primary" onClick={onClose}>I’ve copied it</button></div>
+          </section>
+          <section className="agent-reveal-section" aria-labelledby="agent-setup-label">
+            <h3 id="agent-setup-label" className="agent-reveal-heading">Set up your agent</h3>
+            <SegmentedControl value={snippet.id} onChange={setClient} data={snippets.map((item) => ({ value: item.id, label: item.label }))} fullWidth className="agent-setup-tabs" />
+            <div className="agent-code">
+              <div className="agent-code-bar">
+                <span>{snippet.where}</span>
+                <CopyButton value={snippet.code} className="v2-button is-small agent-code-copy" />
+              </div>
+              <pre><code>{snippet.code}</code></pre>
+            </div>
+          </section>
+          <div className="agent-reveal-footer"><button type="button" className="v2-button is-primary" onClick={onClose}>I’ve copied it</button></div>
         </div>
       )}
     </Modal>

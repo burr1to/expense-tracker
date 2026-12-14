@@ -50,7 +50,7 @@ describe("Muse write tools", () => {
     expect(runLedgerAction).toHaveBeenCalledWith("u1", {
       action: "saveTransaction", id: undefined,
       payload: { kind: "expense", category: "shopping", subcategory: null, amountMinor: 159000, occurredOn: "2026-11-12", note: "Viral Mart", area: null, paymentMode: "online", paymentAccountId: "acc1", clientRequestId: "agent-draft:d1" },
-    }, { origin: "https://app.example", agent: "Muse" });
+    }, { origin: "https://app.example", agent: "Muse", withLedger: false });
     expect(db.agentDraft.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "d1", userId: "u1", status: "pending" }, data: expect.objectContaining({ status: "approved", transactionId: "t9", text: "" }) }));
     expect(response).toMatchObject({ result: { structuredContent: { status: "saved", transaction_id: "t9" } } });
   });

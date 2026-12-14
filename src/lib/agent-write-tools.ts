@@ -33,7 +33,7 @@ export function ledgerWriteTools(db: PrismaClient, principal: AgentPrincipal, or
 
   /** Runs one ledger action as the user, tagged with the agent's name, and turns refusals into tool errors. */
   const run = async (action: string, payload: unknown, id?: string) => {
-    const response = await runLedgerAction(userId, { action, id, payload }, { origin, agent: principal.clientName });
+    const response = await runLedgerAction(userId, { action, id, payload }, { origin, agent: principal.clientName, withLedger: false });
     const body = await response.json().catch(() => null) as { error?: string; activity?: ActivityEntry[] } | null;
     if (!response.ok) {
       if (response.status >= 500) throw new Error(body?.error ?? "Ledger action failed.");

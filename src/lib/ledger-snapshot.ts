@@ -1,3 +1,4 @@
+import type { Prisma, PrismaClient } from "../generated/prisma/client";
 import { attachCurrentBalances } from "./account-balances";
 import { getPrisma } from "./prisma";
 import { removeStoredReceipts } from "./receipt-storage";
@@ -33,6 +34,20 @@ function toHouseholdSummary(
   return { id: invited.household.id, name: invited.household.name, role: "member", status: "invited", invitedBy: owner?.name || "Someone", members: [] };
 }
 
+/** Entries a user's ledger shows: their own, plus the ones active household partners marked shared. */
+export function visibleTransactionWhere(id: string, peerIds: readonly string[]): Prisma.TransactionWhereInput {
+  return peerIds.length
+    ? { deletedAt: null, OR: [{ userId: id }, { shared: true, userId: { in: [...peerIds] } }] }
+    : { userId: id, deletedAt: null };
+}
+
+/** The other active members of the user's household, for queries that don't load the whole ledger. */
+export async function householdPeerIds(db: PrismaClient, id: string) {
+  const membership = await db.householdMember.findUnique({ where: { userId: id }, select: { status: true, household: { select: { members: { select: { userId: true, status: true } } } } } });
+  if (membership?.status !== "active") return [];
+  return membership.household.members.flatMap((member) => member.status === "active" && member.userId && member.userId !== id ? [member.userId] : []);
+}
+
 export async function loadLedger(id: string) {
   const db = getPrisma();
   const user = await db.user.findUniqueOrThrow({
@@ -49,9 +64,7 @@ export async function loadLedger(id: string) {
     include: { household: { include: { members: true } } },
   });
   const peerIds = activeMembership?.household.members.flatMap((member) => member.status === "active" && member.userId && member.userId !== id ? [member.userId] : []) ?? [];
-  const transactionWhere = peerIds.length
-    ? { deletedAt: null, OR: [{ userId: id }, { shared: true, userId: { in: peerIds } }] }
-    : { userId: id, deletedAt: null };
+  const transactionWhere = visibleTransactionWhere(id, peerIds);
   const sharedRowWhere = peerIds.length
     ? { OR: [{ userId: id }, { shared: true, userId: { in: peerIds } }] }
     : { userId: id };

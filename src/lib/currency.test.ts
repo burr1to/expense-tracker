@@ -7,6 +7,13 @@ describe("money helpers", () => {
     expect(majorToMinor("not-money")).toBe(0);
   });
 
+  it("converts exactly, without float drift", () => {
+    expect(majorToMinor("0.29")).toBe(29);
+    expect(majorToMinor("1.005")).toBe(101);
+    expect(majorToMinor("-1.5")).toBe(-150);
+    expect(majorToMinor(".5")).toBe(50);
+  });
+
   it("formats every supported currency", () => {
     expect(formatMoney(125000, "NPR")).toContain("NPR");
     expect(formatMoney(125000, "USD")).toContain("USD");

@@ -139,7 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const verifyPassword = useCallback(async (password: string) => {
     const response = await send("/api/auth/verify-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
-    if (!response.ok) throw new Error("That password did not match.");
+    if (!response.ok) throw new Error(response.status === 429 ? responseMessage(await readResponse(response), "Too many wrong passwords. Try again later.") : "That password did not match.");
   }, []);
 
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
