@@ -12,7 +12,7 @@ function fakeDb() {
     householdMember: { findUnique: vi.fn(async () => null) },
     user: { findUniqueOrThrow: vi.fn(async () => ({ currency: "NPR" })) },
     transaction: {
-      findMany: vi.fn(async (_query: unknown) => [row]),
+      findMany: vi.fn<(query: unknown) => Promise<typeof row[]>>(async () => [row]),
       groupBy: vi.fn(async () => [{ kind: "expense", _sum: { amountMinor: 99_000 }, _count: { _all: 42 } }]),
     },
     paymentAccount: { findMany: vi.fn(async () => []) },
