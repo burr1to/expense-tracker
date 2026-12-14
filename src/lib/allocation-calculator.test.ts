@@ -13,6 +13,13 @@ describe("allocation calculator", () => {
     expect(amounts.reduce((sum, amount) => sum + amount, 0)).toBe(10001);
   });
 
+  it("never gives a row a negative share, so created goals add up to the total", () => {
+    const amounts = calculateAllocationAmounts(500, [33.3, 33.3, 33.3, 0.1]);
+
+    expect(amounts.every((amount) => amount >= 0)).toBe(true);
+    expect(amounts.reduce((sum, amount) => sum + amount, 0)).toBe(500);
+  });
+
   it("returns clean major-unit input values", () => {
     expect(minorToMajorInput(125000)).toBe("1250");
     expect(minorToMajorInput(125050)).toBe("1250.5");

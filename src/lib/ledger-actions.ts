@@ -250,7 +250,12 @@ async function assertHouseholdAccount(actorId: string, paymentAccountId: string 
  * (the MCP write tools). Both go through the same validation, reconciliation locks and activity log.
  * `origin` is the app's own origin, used in emailed links. `agent` names the connected app making the change; it is recorded on each Logs entry.
  */
-export async function runLedgerAction(id: string, body: unknown, options: { origin: string; agent?: string }): Promise<NextResponse> {
+/**
+ * `withLedger: false` skips reloading the whole ledger after the change: agents only read the
+ * activity entries, so for them the reload is pure waste. The app's own screens keep it, since
+ * they replace their copy of the ledger with what comes back.
+ */
+export async function runLedgerAction(id: string, body: unknown, options: { origin: string; agent?: string; withLedger?: boolean }): Promise<NextResponse> {
   try {
     const input = requestSchema.parse(body);
     const db = getPrisma();
@@ -279,19 +284,32 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
       } catch { customCategoryNames = new Map(); }
       return customCategoryNames.get(categoryId) ?? "Uncategorised";
     };
+    // Names for Logs are looked up once per id per request: a bulk edit of 500 entries over three
+    // accounts asks the database three times, not 500. Descriptions all run after the change, so
+    // one request never needs a name from before and after a rename.
+    const accountNames = new Map<string, Promise<string>>();
     const accountName = async (accountId: string | null) => {
       if (!accountId) return null;
-      try {
-        const account = await db.paymentAccount.findFirst({ where: { id: accountId }, select: { type: true, provider: true, label: true } });
-        return account ? accountLabelOf(account) : "Removed account";
-      } catch { return "Account"; }
+      let name = accountNames.get(accountId);
+      if (!name) {
+        name = db.paymentAccount.findFirst({ where: { id: accountId }, select: { type: true, provider: true, label: true } })
+          .then((account) => account ? accountLabelOf(account) : "Removed account", () => "Account");
+        accountNames.set(accountId, name);
+      }
+      return name;
     };
     const accountLabelOf = (account: { type: string; provider: string; label: string }) => paymentAccountLabel(account as unknown as PaymentAccount);
     const paymentText = async (mode: string, accountId: string | null) => mode === "online" ? await accountName(accountId) ?? "Online" : mode === "cheque" ? "Cheque" : "Cash";
+    const groupNames = new Map<string, Promise<string>>();
     const groupName = async (groupId: string | null | undefined) => {
       if (!groupId) return null;
-      try { return (await db.transactionGroup.findFirst({ where: { id: groupId, userId: id }, select: { name: true } }))?.name ?? "Removed group"; }
-      catch { return "Group"; }
+      let name = groupNames.get(groupId);
+      if (!name) {
+        name = db.transactionGroup.findFirst({ where: { id: groupId, userId: id }, select: { name: true } })
+          .then((group) => group?.name ?? "Removed group", () => "Group");
+        groupNames.set(groupId, name);
+      }
+      return name;
     };
     const assertOwnGroup = async (groupId: string | null | undefined) => {
       if (groupId && !await db.transactionGroup.findFirst({ where: { id: groupId, userId: id }, select: { id: true } })) throw new Error("This group no longer exists. Reload and choose another.");
@@ -1661,6 +1679,7 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
       default: return NextResponse.json({ error: "Unknown ledger action." }, { status: 400 });
     }
     const entries = await flushActivity();
+    if (options.withLedger === false) return NextResponse.json({ activity: entries });
     return NextResponse.json({ ...serialize(await loadLedger(id)), activity: entries });
   } catch (error) {
     // Validation and deliberate messages stay at 400; database and library errors are logged and never echoed.

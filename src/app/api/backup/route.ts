@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth, getAuthenticatedSession } from "../../../lib/auth";
+import { getAuthenticatedSession } from "../../../lib/auth";
+import { confirmPassword, PASSWORD_LOCKED_MESSAGE } from "../../../lib/password-check";
 import { recordActivity } from "../../../lib/activity-recorder";
 import {
   BACKUP_MAX_BYTES,
@@ -26,6 +27,7 @@ import {
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+export const maxDuration = 300;
 
 const dateOnly = (value: Date | null) => value?.toISOString().slice(0, 10) ?? null;
 const iso = (value: Date) => value.toISOString();
@@ -198,7 +200,10 @@ async function restoreBackup(userId: string, csv: string) {
   const categoryIds = new Map(categories.map((record) => [record.backupId, crypto.randomUUID()]));
   const subcategoryIds = new Map(subcategories.map((record) => [record.backupId, crypto.randomUUID()]));
   const placeIds = new Map(places.map((record) => [record.backupId, crypto.randomUUID()]));
-  const accountIds = new Map(accounts.map((record) => [record.backupId, crypto.randomUUID()]));
+  // Accounts this ledger still has keep their ids: a household partner's entries, transfers and
+  // recurring items can point at a shared account, and replacing it would unlink or delete them.
+  const keptAccountIds = new Set((await db.paymentAccount.findMany({ where: { userId, id: { in: accounts.map((record) => record.backupId) } }, select: { id: true } })).map((item) => item.id));
+  const accountIds = new Map(accounts.map((record) => [record.backupId, keptAccountIds.has(record.backupId) ? record.backupId : crypto.randomUUID()]));
   const reconciliationIds = new Map(reconciliations.map((record) => [record.backupId, crypto.randomUUID()]));
   const groupIds = new Map(groups.map((record) => [record.backupId, crypto.randomUUID()]));
   const transactionIds = new Map(transactions.map((record) => [record.backupId, crypto.randomUUID()]));
@@ -226,7 +231,7 @@ async function restoreBackup(userId: string, csv: string) {
       await transaction.receiptScan.deleteMany({ where: { userId } });
       await transaction.budget.deleteMany({ where: { userId } });
       await transaction.recurringEntry.deleteMany({ where: { userId } });
-      await transaction.paymentAccount.deleteMany({ where: { userId } });
+      await transaction.paymentAccount.deleteMany({ where: { userId, id: { notIn: [...keptAccountIds] } } });
       await transaction.savedPlace.deleteMany({ where: { userId } });
       await transaction.customSubcategory.deleteMany({ where: { userId } });
       await transaction.customCategory.deleteMany({ where: { userId } });
@@ -239,7 +244,10 @@ async function restoreBackup(userId: string, csv: string) {
       if (categories.length) await transaction.customCategory.createMany({ data: categories.map(({ backupId, payload }) => ({ id: categoryIds.get(backupId)!, userId, name: payload.name, kind: payload.kind, color: payload.color, icon: payload.icon, createdAt: asDateTime(payload.createdAt), updatedAt: asDateTime(payload.updatedAt) })) });
       if (subcategories.length) await transaction.customSubcategory.createMany({ data: subcategories.map(({ backupId, payload }) => ({ id: subcategoryIds.get(backupId)!, userId, categoryId: categoryId(payload.categoryId), name: payload.name, icon: payload.icon, createdAt: asDateTime(payload.createdAt), updatedAt: asDateTime(payload.updatedAt) })) });
       if (places.length) await transaction.savedPlace.createMany({ data: places.map(({ backupId, payload }) => ({ id: placeIds.get(backupId)!, userId, name: payload.name, icon: payload.icon, address: payload.address, latitude: payload.latitude, longitude: payload.longitude, createdAt: asDateTime(payload.createdAt), updatedAt: asDateTime(payload.updatedAt), lastUsedAt: asDateTime(payload.lastUsedAt) })) });
-      if (accounts.length) await transaction.paymentAccount.createMany({ data: accounts.map(({ backupId, payload }) => ({ id: accountIds.get(backupId)!, importId: payload.importId ?? crypto.randomUUID(), userId, type: payload.type, provider: payload.provider, label: payload.label, accountTail: payload.accountTail ?? null, shared: payload.shared ?? false, balanceMinor: payload.balanceMinor, balanceAsOf: asDate(payload.balanceAsOf), balanceRecordedAt: asDateTime(payload.balanceRecordedAt), createdAt: asDateTime(payload.createdAt), updatedAt: asDateTime(payload.updatedAt) })) });
+      const accountRows = accounts.map(({ backupId, payload }) => ({ id: accountIds.get(backupId)!, importId: payload.importId ?? crypto.randomUUID(), userId, type: payload.type, provider: payload.provider, label: payload.label, accountTail: payload.accountTail ?? null, shared: payload.shared ?? false, balanceMinor: payload.balanceMinor, balanceAsOf: asDate(payload.balanceAsOf), balanceRecordedAt: asDateTime(payload.balanceRecordedAt), createdAt: asDateTime(payload.createdAt), updatedAt: asDateTime(payload.updatedAt) }));
+      for (const { id, ...data } of accountRows.filter((row) => keptAccountIds.has(row.id))) await transaction.paymentAccount.update({ where: { id }, data });
+      const newAccounts = accountRows.filter((row) => !keptAccountIds.has(row.id));
+      if (newAccounts.length) await transaction.paymentAccount.createMany({ data: newAccounts });
       if (reconciliations.length) await transaction.accountReconciliation.createMany({ data: reconciliations.map(({ backupId, payload }) => ({ id: reconciliationIds.get(backupId)!, userId, paymentAccountId: accountIds.get(payload.paymentAccountId)!, monthKey: payload.monthKey, checkedOn: asDate(payload.checkedOn), startingBalanceMinor: payload.startingBalanceMinor, startingBalanceAsOf: asDate(payload.startingBalanceAsOf), incomeMinor: payload.incomeMinor, expenseMinor: payload.expenseMinor, transfersInMinor: payload.transfersInMinor, transfersOutMinor: payload.transfersOutMinor, expectedBalanceMinor: payload.expectedBalanceMinor, actualBalanceMinor: payload.actualBalanceMinor, adjustmentMinor: payload.adjustmentMinor, adjustmentNote: payload.adjustmentNote, approvedAt: asDateTime(payload.approvedAt), createdAt: asDateTime(payload.createdAt) })) });
       if (receiptScans.length) await transaction.receiptScan.createMany({ data: receiptScans.map(({ backupId, payload }) => ({ id: receiptScanIds.get(backupId)!, userId, name: payload.name, mimeType: payload.mimeType, size: payload.size, storagePath: uploadedReceiptScans.get(backupId)!, createdAt: asDateTime(payload.createdAt) })) });
       if (groups.length) await transaction.transactionGroup.createMany({ data: groups.map(({ backupId, payload }) => ({ id: groupIds.get(backupId)!, userId, name: payload.name, icon: payload.icon, startOn: payload.startOn ? asDate(payload.startOn) : null, endOn: payload.endOn ? asDate(payload.endOn) : null, note: payload.note, createdAt: asDateTime(payload.createdAt), updatedAt: asDateTime(payload.updatedAt) })) });
@@ -269,7 +277,7 @@ async function restoreBackup(userId: string, csv: string) {
       if (dues.length) await transaction.dueItem.createMany({ data: dues.map(({ backupId, payload }) => ({ id: dueIds.get(backupId)!, userId, kind: payload.kind, title: payload.title, person: payload.person, amountMinor: payload.amountMinor, category: categoryId(payload.category), occurredOn: payload.occurredOn ? asDate(payload.occurredOn) : null, dueOn: asDate(payload.dueOn), remindOn: payload.remindOn ? asDate(payload.remindOn) : null, snoozedUntil: payload.snoozedUntil ? asDate(payload.snoozedUntil) : null, note: payload.note, status: payload.status, annualRatePercent: payload.annualRatePercent ?? null, completedOn: payload.completedOn ? asDate(payload.completedOn) : null, linkedTransactionId: payload.linkedTransactionId ? transactionIds.get(payload.linkedTransactionId)! : null, linkedRestoreCategory: payload.linkedTransactionId && payload.linkedRestoreCategory ? categoryId(payload.linkedRestoreCategory) : null, linkedRestoreSubcategory: payload.linkedTransactionId ? payload.linkedRestoreSubcategory ?? null : null, createdAt: asDateTime(payload.createdAt), updatedAt: asDateTime(payload.updatedAt) })) });
       if (duePayments.length) await transaction.duePayment.createMany({ data: duePayments.map(({ backupId, payload }) => ({ id: duePaymentIds.get(backupId)!, userId, dueItemId: dueIds.get(payload.dueItemId)!, amountMinor: payload.amountMinor, occurredOn: asDate(payload.occurredOn), note: payload.note, transactionId: payload.transactionId ? transactionIds.get(payload.transactionId)! : null, linked: Boolean(payload.linked && payload.transactionId), linkedRestoreCategory: payload.linked && payload.transactionId && payload.linkedRestoreCategory ? categoryId(payload.linkedRestoreCategory) : null, linkedRestoreSubcategory: payload.linked && payload.transactionId ? payload.linkedRestoreSubcategory ?? null : null, createdAt: asDateTime(payload.createdAt) })) });
       if (receipts.length) await transaction.receiptAttachment.createMany({ data: receipts.map(({ backupId, payload }) => ({ id: crypto.randomUUID(), userId, transactionId: payload.transactionId ? transactionIds.get(payload.transactionId)! : null, dueItemId: payload.dueItemId ? dueIds.get(payload.dueItemId)! : null, name: payload.name, mimeType: payload.mimeType, size: payload.size, storagePath: uploadedReceipts.get(backupId)!, data: null, createdAt: asDateTime(payload.createdAt) })) });
-    }, { timeout: 30_000 });
+    }, { timeout: 120_000 });
   } catch (error) {
     await removeStoredReceipts([...uploadedReceipts.values(), ...uploadedReceiptScans.values()]).catch(() => undefined);
     throw error;
@@ -317,11 +325,10 @@ export async function POST(request: Request) {
     const backup = form.get("backup");
     if (!(backup instanceof File)) return NextResponse.json({ error: "Choose a backup CSV to restore." }, { status: 400 });
     if (backup.size > BACKUP_MAX_BYTES) return NextResponse.json({ error: "Keep backup files under 75 MB." }, { status: 413 });
-    try {
-      await auth.api.verifyPassword({ body: { password }, headers: requestHeaders });
-    } catch {
-      return NextResponse.json({ error: "Password did not match." }, { status: 401 });
-    }
+    const passwordCheck = await confirmPassword(session.user.id, requestHeaders, password, "Wrong password while restoring a backup");
+    if (!passwordCheck.ok) return passwordCheck.reason === "locked"
+      ? NextResponse.json({ error: PASSWORD_LOCKED_MESSAGE }, { status: 429 })
+      : NextResponse.json({ error: "Password did not match." }, { status: 401 });
     const csv = await backup.text();
     const restored = await restoreBackup(session.user.id, csv);
     const activity = await recordActivity(session.user.id, [{

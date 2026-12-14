@@ -74,4 +74,14 @@ describe("parseTransactionCsv", () => {
     expect(result.newCategories).toEqual([]);
     expect(result.newSubcategories).toEqual([]);
   });
+
+  it("keeps amounts exact: currency prefixes and commas are read, anything ambiguous is refused", () => {
+    const parse = (amount: string) => parseTransactionCsv(`date,type,category,amount\n2026-08-01,expense,food,"${amount}"`);
+    expect(parse("Rs. 1,250").rows[0]?.amount).toBe("1250");
+    expect(parse("NPR 500.50").rows[0]?.amount).toBe("500.50");
+    for (const amount of ["1.5E+06", "1.005", "12.3456", "12abc"]) {
+      expect(parse(amount).rows).toHaveLength(0);
+      expect(parse(amount).errors[0]).toContain("at most 2 decimals");
+    }
+  });
 });

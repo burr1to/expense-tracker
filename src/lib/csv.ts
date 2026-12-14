@@ -26,6 +26,18 @@ function parseLine(line: string): string[] {
 
 const subcategoryKey = (category: string, name: string) => `csvsub:${category}:${name.toLowerCase()}`;
 
+const CURRENCY_PREFIX = /^(?:rs\.?|npr|usd|aud|a?\$|रु\.?)\s*/i;
+
+/**
+ * The amount cell as a plain decimal string, or null when it isn't one. A leading currency
+ * ("Rs. 1,250", "NPR 500", "$12.50") and thousands commas are allowed; anything else, such as
+ * scientific notation or a third decimal, is refused rather than guessed at.
+ */
+export function csvAmount(raw: string): string | null {
+  const value = raw.trim().replace(CURRENCY_PREFIX, "").replace(/,/g, "").trim();
+  return /^-?\d+(?:\.\d{1,2})?$/.test(value) ? value : null;
+}
+
 export function parseTransactionCsv(csv: string, customCategories: readonly CustomCategory[] = [], paymentAccounts: readonly PaymentAccount[] = [], customSubcategories: readonly CustomSubcategory[] = []): CsvParseResult {
   const lines = csv.replace(/^\uFEFF/, "").replace(/\r/g, "").split("\n").filter((line) => line.trim());
   if (lines.length < 2) return { rows: [], errors: ["The CSV needs a header and at least one data row."], newCategories: [], newSubcategories: [] };
@@ -50,7 +62,8 @@ export function parseTransactionCsv(csv: string, customCategories: readonly Cust
     const categoryName = get("category");
     const normalizedCategory = categoryName.toLowerCase();
     let category = validCategories.get(normalizedCategory);
-    const amount = get("amount").replace(/[^0-9.-]/g, "");
+    const rawAmount = get("amount");
+    const amount = csvAmount(rawAmount);
     const date = get("date");
     const paymentMode = (get("payment mode").toLowerCase() || "cash") as PaymentMode;
     const paymentAccountImportId = get("payment account id");
@@ -79,12 +92,13 @@ export function parseTransactionCsv(csv: string, customCategories: readonly Cust
         newSubcategories.set(key, { key, category, name: subcategoryName, icon: "tag" });
       }
     }
-    if (!(Number(amount) > 0)) rowErrors.push("amount must be positive");
+    if (amount === null) rowErrors.push(`amount "${rawAmount.slice(0, 20)}" must be a plain number with at most 2 decimals, like 1250 or 1,250.50`);
+    else if (!(Number(amount) > 0)) rowErrors.push("amount must be positive");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) rowErrors.push("date must be YYYY-MM-DD");
     if (!["cash", "cheque", "online"].includes(paymentMode)) rowErrors.push("payment mode must be cash, cheque, or online");
     if (paymentMode === "online" && !paymentAccount) rowErrors.push("online payment account id is missing or unknown");
     if (rowErrors.length) errors.push(`Row ${rowIndex + 2}: ${rowErrors.join("; ")}.`);
-    else rows.push({ kind: kind as "income" | "expense", category: category!, amount, occurredOn: date, note: get("note").slice(0, 80), subcategory, area: get("area").slice(0, 120), paymentMode, paymentAccountId: paymentMode === "online" ? paymentAccount!.id : "" });
+    else rows.push({ kind: kind as "income" | "expense", category: category!, amount: amount!, occurredOn: date, note: get("note").slice(0, 80), subcategory, area: get("area").slice(0, 120), paymentMode, paymentAccountId: paymentMode === "online" ? paymentAccount!.id : "" });
   });
   const usedCategoryIds = new Set(rows.map((row) => row.category));
   const usedSubcategoryKeys = new Set(rows.filter((row) => row.subcategory).map((row) => subcategoryKey(row.category, row.subcategory)));

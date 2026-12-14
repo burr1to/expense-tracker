@@ -1,15 +1,20 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { checkRegistration, hashSecret, newSecret } from "../../../../lib/agent-oauth";
+import { clientAddress } from "../../../../lib/client-address";
 import { corsPreflight, withCors } from "../../../../lib/oauth-cors";
 import { getPrisma } from "../../../../lib/prisma";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-/** Registrations one address may make per hour, and all addresses together. */
+/**
+ * Registrations one address may make per hour, and all addresses together. The overall cap only
+ * bounds table growth, so it sits far above what one address may do: filling it takes a hundred
+ * distinct addresses, each held to its own limit.
+ */
 export const REGISTRATIONS_PER_ADDRESS_PER_HOUR = 10;
-export const REGISTRATIONS_PER_HOUR = 300;
+export const REGISTRATIONS_PER_HOUR = 1000;
 /** A self-registered app that no one connected within this many days is removed. */
 export const UNUSED_CLIENT_DAYS = 30;
 
@@ -19,9 +24,6 @@ function registrationError(error: string, description: string, status = 400) {
   return withCors(NextResponse.json({ error, error_description: description }, { status, headers: noStore }));
 }
 
-function clientAddress(request: Request) {
-  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
-}
 
 /**
  * RFC 7591 dynamic client registration, so MCP clients such as Claude, ChatGPT, Cursor or VS Code

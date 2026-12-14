@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { clientAddress } from "../../../../../lib/client-address";
 import { getPrisma } from "../../../../../lib/prisma";
 import { normalizeRecoveryAnswer, normalizeRecoveryCode, RECOVERY_QUESTION_OPTIONS } from "../../../../../lib/recovery";
 import { hashRecoverySecret, verifyRecoverySecret } from "../../../../../lib/recovery-crypto";
@@ -25,9 +26,7 @@ const ACCOUNT_BLOCK_MS = 15 * 60_000;
 const dummyRecoveryHash = hashRecoverySecret("saveyorupee-recovery-dummy");
 
 function clientKey(request: Request, email: string) {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const address = forwarded || request.headers.get("x-real-ip") || "unknown";
-  return `${address}:${email}`;
+  return `${clientAddress(request)}:${email}`;
 }
 
 function genericFailure() {
@@ -58,6 +57,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Too many recovery attempts. Try again later." }, { status: 429, headers: { "Retry-After": String(Math.ceil((recovery.lockedUntil.getTime() - now) / 1000)) } });
   }
 
+  // Count the attempt before checking it, from the value the atomic increment returns, so parallel
+  // guesses each see the ones ahead of them and no more than ACCOUNT_MAX_FAILURES are ever checked.
+  let attemptNumber = 0;
+  if (recovery) {
+    if (recovery.lockedUntil && recovery.lockedUntil.getTime() <= now) {
+      await db.accountRecovery.updateMany({ where: { id: recovery.id, lockedUntil: recovery.lockedUntil }, data: { failedAttempts: 0, lockedUntil: null } });
+    }
+    attemptNumber = (await db.accountRecovery.update({ where: { id: recovery.id }, data: { failedAttempts: { increment: 1 } }, select: { failedAttempts: true } })).failedAttempts;
+    if (attemptNumber > ACCOUNT_MAX_FAILURES) {
+      const lockedUntil = new Date(now + ACCOUNT_BLOCK_MS);
+      await db.accountRecovery.updateMany({ where: { id: recovery.id, lockedUntil: null }, data: { lockedUntil } });
+      return NextResponse.json({ error: "Too many recovery attempts. Try again later." }, { status: 429, headers: { "Retry-After": String(ACCOUNT_BLOCK_MS / 1000) } });
+    }
+  }
+
   const fallbackHash = recovery ? "invalid" : await dummyRecoveryHash;
   const verificationResults = await Promise.all([
     verifyRecoverySecret(normalizeRecoveryAnswer(parsed.data.answerOne), recovery?.questionOneHash ?? fallbackHash),
@@ -67,12 +81,8 @@ export async function POST(request: Request) {
   if (!user || !recovery || parsed.data.questionOne !== recovery.questionOneKey || parsed.data.questionTwo !== recovery.questionTwoKey || !verificationResults.every(Boolean)) {
     const nextCount = (ipState?.count ?? 0) + 1;
     attempts.set(key, { count: nextCount, blockedUntil: nextCount >= MAX_IP_ATTEMPTS ? now + IP_BLOCK_MS : 0 });
-    if (recovery) {
-      const failedAttempts = recovery.failedAttempts + 1;
-      await db.accountRecovery.update({
-        where: { id: recovery.id },
-        data: { failedAttempts: { increment: 1 }, lockedUntil: failedAttempts >= ACCOUNT_MAX_FAILURES ? new Date(now + ACCOUNT_BLOCK_MS) : recovery.lockedUntil },
-      });
+    if (recovery && attemptNumber >= ACCOUNT_MAX_FAILURES) {
+      await db.accountRecovery.updateMany({ where: { id: recovery.id, lockedUntil: null }, data: { lockedUntil: new Date(now + ACCOUNT_BLOCK_MS) } });
     }
     return genericFailure();
   }

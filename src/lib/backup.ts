@@ -11,7 +11,9 @@ import { TRANSACTION_GROUP_ICON_NAMES } from "./transaction-groups";
 export const BACKUP_VERSION = "1";
 export const BACKUP_HEADER = ["backup_version", "entity", "backup_id", "payload_json"] as const;
 export const BACKUP_MAX_BYTES = 75 * 1024 * 1024;
-export const BACKUP_MAX_RECORDS = 25_000;
+/** The most rows one backup may hold. Download and restore share it, so every backup the app hands out can be restored. */
+export const BACKUP_MAX_RECORDS = 100_000;
+export const BACKUP_TOO_MANY_RECORDS = `A backup can contain at most ${BACKUP_MAX_RECORDS.toLocaleString("en-US")} records.`;
 
 const date = z.string().date();
 const dateTime = z.string().datetime({ offset: true });
@@ -262,6 +264,7 @@ function encodeCell(value: string) {
 }
 
 export function serializeBackupCsv(records: readonly BackupRecord[]) {
+  if (records.length > BACKUP_MAX_RECORDS) throw new Error(`${BACKUP_TOO_MANY_RECORDS} This ledger has ${records.length.toLocaleString("en-US")}, so the backup was not created.`);
   return [
     BACKUP_HEADER.map(encodeCell).join(","),
     ...records.map((record) => [
@@ -320,7 +323,7 @@ export function parseBackupCsv(input: string): ParsedBackup {
   if (!header || header.length !== BACKUP_HEADER.length || header.some((value, index) => value !== BACKUP_HEADER[index])) {
     throw new Error("This is not a SaveYoRupee full-backup CSV.");
   }
-  if (rows.length > BACKUP_MAX_RECORDS) throw new Error(`A backup can contain at most ${BACKUP_MAX_RECORDS.toLocaleString()} records.`);
+  if (rows.length > BACKUP_MAX_RECORDS) throw new Error(BACKUP_TOO_MANY_RECORDS);
 
   const records: BackupRecord[] = [];
   const seen = new Set<string>();

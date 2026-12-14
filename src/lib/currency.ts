@@ -17,7 +17,15 @@ export function formatMoney(amountMinor: number, currency: CurrencyCode, compact
   }).format(amountMinor / 100);
 }
 
+/** Converts a typed amount ("1,234.56") to exact minor units, rounding half away from zero on the third decimal. */
 export function majorToMinor(value: string): number {
-  const parsed = Number.parseFloat(value.replace(/,/g, ""));
+  const cleaned = value.replace(/,/g, "").trim();
+  const match = /^(-?)(\d*)(?:\.(\d*))?$/.exec(cleaned);
+  if (match && (match[2] || match[3])) {
+    const [, sign, whole, fraction = ""] = match;
+    const cents = Number(whole || "0") * 100 + Number(fraction.padEnd(2, "0").slice(0, 2)) + (Number(fraction[2] ?? "0") >= 5 ? 1 : 0);
+    return sign && cents ? -cents : cents;
+  }
+  const parsed = Number.parseFloat(cleaned);
   return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0;
 }

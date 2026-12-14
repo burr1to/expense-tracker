@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetScopeFor, isFullBackupCsv, lastBackupSummary, parseBackupCsv, restoredRequestId, serializeBackupCsv, type BackupRecord } from "./backup";
+import { BACKUP_MAX_RECORDS, budgetScopeFor, isFullBackupCsv, lastBackupSummary, parseBackupCsv, restoredRequestId, serializeBackupCsv, type BackupRecord } from "./backup";
 
 const exportedAt = "2026-07-26T08:00:00.000Z";
 const baseRecords: BackupRecord[] = [
@@ -155,5 +155,10 @@ describe("lastBackupSummary", () => {
 
   it("is honest when Logs hold no download", () => {
     expect(lastBackupSummary(null, now)).toEqual({ label: "No backup downloaded in the last 90 days", stale: true });
+  });
+
+  it("refuses to create a backup with more records than a restore accepts", () => {
+    const many: BackupRecord[] = Array.from({ length: BACKUP_MAX_RECORDS + 1 }, (_, index) => ({ entity: "budget", backupId: `b${index}`, payload: {} }));
+    expect(() => serializeBackupCsv(many)).toThrow(/at most/);
   });
 });

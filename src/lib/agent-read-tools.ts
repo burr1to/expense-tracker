@@ -1,6 +1,6 @@
 import { parseISO } from "date-fns";
 import { z } from "zod";
-import type { PrismaClient } from "../generated/prisma/client";
+import type { Prisma, PrismaClient } from "../generated/prisma/client";
 import { attachCurrentBalances, totalCurrentBalance } from "./account-balances";
 import { serializeActivity } from "./activity-recorder";
 import { ACTIVITY_AREAS, ACTIVITY_RETENTION_DAYS } from "./activity-log";
@@ -13,7 +13,7 @@ import { isInMonth, monthKey as storageMonthKey, periodRange } from "./dates";
 import { buildDebtPlan, isPlannableDebt, suggestedPayoffBudgetMinor, type PayoffStrategy } from "./debt-planner";
 import { dueRemaining, dueUrgency, isDebtKind } from "./dues";
 import { generateInsights } from "./insights";
-import { loadLedger, serialize } from "./ledger-snapshot";
+import { asDate, householdPeerIds, loadLedger, serialize, visibleTransactionWhere } from "./ledger-snapshot";
 import { summarizeLedger } from "./ledger";
 import { financialMilestones } from "./milestones";
 import { buildMonthSnapshot } from "./month-snapshot";
@@ -46,6 +46,16 @@ const monthInput = z.string().trim().refine(isMonthKey, "Use YYYY-MM, or BS:YYYY
 /** Money as exact minor units (1/100) plus a ready-to-read string in the user's currency. */
 export function moneyOf(currency: CurrencyCode) {
   return (minor: number) => ({ minor, text: formatMoney(minor, currency) });
+}
+
+/** Dues totalled per kind, for summaries-only connections: how many and how much, never whose or what for. */
+function duesByKind(rows: readonly { kind: string; amountMinor: number }[], money: ReturnType<typeof moneyOf>) {
+  const totals = new Map<string, { count: number; amountMinor: number }>();
+  for (const row of rows) {
+    const total = totals.get(row.kind) ?? { count: 0, amountMinor: 0 };
+    totals.set(row.kind, { count: total.count + 1, amountMinor: total.amountMinor + row.amountMinor });
+  }
+  return [...totals].map(([kind, total]) => ({ kind, count: total.count, remaining: money(total.amountMinor) }));
 }
 
 function addDays(iso: string, days: number) {
@@ -132,35 +142,59 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
       max_amount: z.number().nonnegative().optional(),
       limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
     }).strict(),
+    // Filtered, totalled and limited in the database: an agent asking for one week reads one week,
+    // not the whole history.
     run: async (input) => {
-      const { data, money, today, accountName, category } = await context();
+      const today = todayInAppZone();
       const to = input.to ?? today;
       const from = input.from ?? addDays(to, -29);
       if (from > to) throw new ToolInputError("from must be on or before to.");
-      const needle = input.search?.toLowerCase();
-      const groupName = new Map(data.transactionGroups.map((group) => [group.id, group.name]));
-      const matches = data.transactions.filter((item) =>
-        item.occurredOn >= from && item.occurredOn <= to
-        && (!input.kind || item.kind === input.kind)
-        && (!input.category || item.category === input.category)
-        && (!input.account_id || item.paymentAccountId === input.account_id)
-        && (!input.group_id || item.groupId === input.group_id)
-        && (input.min_amount === undefined || item.amountMinor >= Math.round(input.min_amount * 100))
-        && (input.max_amount === undefined || item.amountMinor <= Math.round(input.max_amount * 100))
-        && (!needle || [item.note, item.locationLabel, item.subcategory, item.area].some((value) => value?.toLowerCase().includes(needle))));
+      const peerIds = await householdPeerIds(db, userId);
+      const contains = (value: string) => ({ contains: value, mode: "insensitive" as const });
+      const where: Prisma.TransactionWhereInput = {
+        AND: [
+          visibleTransactionWhere(userId, peerIds),
+          { occurredOn: { gte: asDate(from), lte: asDate(to) } },
+          ...(input.kind ? [{ kind: input.kind }] : []),
+          ...(input.category ? [{ category: input.category }] : []),
+          ...(input.account_id ? [{ paymentAccountId: input.account_id }] : []),
+          // Groups are personal: a partner's entry never matches one of the user's groups.
+          ...(input.group_id ? [{ groupId: input.group_id, userId }] : []),
+          ...(input.min_amount !== undefined || input.max_amount !== undefined ? [{ amountMinor: {
+            ...(input.min_amount !== undefined ? { gte: Math.round(input.min_amount * 100) } : {}),
+            ...(input.max_amount !== undefined ? { lte: Math.round(input.max_amount * 100) } : {}),
+          } }] : []),
+          ...(input.search ? [{ OR: [{ note: contains(input.search) }, { locationLabel: contains(input.search) }, { subcategory: contains(input.search) }, { area: contains(input.search) }] }] : []),
+        ],
+      };
       const limit = input.limit ?? 100;
-      const income = matches.filter((item) => item.kind === "income").reduce((sum, item) => sum + item.amountMinor, 0);
-      const expense = matches.filter((item) => item.kind === "expense").reduce((sum, item) => sum + item.amountMinor, 0);
+      const [user, rows, totals, accounts, groups, customCategories] = await Promise.all([
+        db.user.findUniqueOrThrow({ where: { id: userId }, select: { currency: true } }),
+        db.transaction.findMany({
+          where, orderBy: [{ occurredOn: "desc" }, { createdAt: "desc" }], take: limit,
+          select: { id: true, userId: true, occurredOn: true, kind: true, amountMinor: true, category: true, subcategory: true, area: true, note: true, locationLabel: true, paymentMode: true, paymentAccountId: true, groupId: true, shared: true, receipt: { select: { id: true } }, receiptScanId: true },
+        }),
+        db.transaction.groupBy({ by: ["kind"], where, _sum: { amountMinor: true }, _count: { _all: true } }),
+        db.paymentAccount.findMany({ where: { OR: [{ userId }, ...(peerIds.length ? [{ shared: true, userId: { in: peerIds } }] : [])] }, select: { id: true, type: true, provider: true, label: true } }),
+        db.transactionGroup.findMany({ where: { userId }, select: { id: true, name: true } }),
+        db.customCategory.findMany({ where: { userId }, select: { id: true, name: true, kind: true, color: true, icon: true } }),
+      ]);
+      const money = moneyOf(user.currency as CurrencyCode);
+      const accountName = new Map(accounts.map((account) => [account.id, paymentAccountLabel(account as unknown as PaymentAccount)]));
+      const groupName = new Map(groups.map((group) => [group.id, group.name]));
+      const custom = customCategories.map((item) => ({ ...item, label: item.name, custom: true })) as unknown as CustomCategory[];
+      const total = (kind: string) => totals.find((row) => row.kind === kind);
+      const matched = totals.reduce((sum, row) => sum + row._count._all, 0);
       return {
-        from, to, matched: matches.length, returned: Math.min(limit, matches.length),
-        totals: { income: money(income), expense: money(expense) },
-        transactions: matches.slice(0, limit).map((item) => ({
-          id: item.id, date: item.occurredOn, kind: item.kind, amount: money(item.amountMinor),
-          category: item.category, category_name: category(item.category), subcategory: item.subcategory, area: item.area,
+        from, to, matched, returned: rows.length,
+        totals: { income: money(total("income")?._sum.amountMinor ?? 0), expense: money(total("expense")?._sum.amountMinor ?? 0) },
+        transactions: rows.map((item) => ({
+          id: item.id, date: item.occurredOn.toISOString().slice(0, 10), kind: item.kind, amount: money(item.amountMinor),
+          category: item.category, category_name: categoryName(item.category, custom), subcategory: item.subcategory, area: item.area,
           note: item.note, place: item.locationLabel, payment_mode: item.paymentMode,
           account: item.paymentAccountId ? accountName.get(item.paymentAccountId) ?? null : null,
-          group: item.groupId ? groupName.get(item.groupId) ?? null : null,
-          shared: item.shared, mine: item.userId === userId, has_receipt: Boolean(item.receipt),
+          group: item.groupId && item.userId === userId ? groupName.get(item.groupId) ?? null : null,
+          shared: item.shared, mine: item.userId === userId, has_receipt: Boolean(item.receipt || item.receiptScanId),
         })),
       };
     },
@@ -216,7 +250,10 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
         budgets: report.budgets.map((row) => ({ category: row.categoryLabel, limit: money(row.amountMinor), spent: money(row.spentMinor), remaining: money(row.remainingMinor), used_percent: row.usedPercentage })),
         accounts: report.accounts.map((row) => ({ account: row.label, income: money(row.incomeMinor), spending: money(row.expenseMinor), transfers_in: money(row.transfersInMinor), transfers_out: money(row.transfersOutMinor), balance_now: money(row.balanceMinor) })),
         ...(fullRead ? { transfers: report.transfers.map((row) => ({ date: row.occurredOn, amount: money(row.amountMinor), note: row.note })) } : {}),
-        dues: report.dues.map((row) => ({ title: row.title, kind: row.kind, amount: money(row.amountMinor), paid: money(row.paidMinor), due_on: row.dueOn, status: row.status, completed_on: row.completedOn })),
+        // Summaries-only connections get totals per kind: a due's title and person are individual records.
+        dues: fullRead
+          ? report.dues.map((row) => ({ title: row.title, kind: row.kind, amount: money(row.amountMinor), paid: money(row.paidMinor), due_on: row.dueOn, status: row.status, completed_on: row.completedOn }))
+          : duesByKind(report.dues.map((row) => ({ kind: row.kind, amountMinor: row.amountMinor - row.paidMinor })), money),
         recurring: report.recurring.map((row) => ({ kind: row.kind, category: row.categoryLabel, amount: money(row.amountMinor), ...(fullRead ? { note: row.note } : {}), schedule: row.scheduleLabel, next_due_on: row.nextDueOn })),
         ...(input.include_transactions ? { transactions: report.transactions.map((row) => ({ id: row.id, date: row.occurredOn, kind: row.kind, category: row.categoryLabel, subcategory: row.subcategory, amount: money(row.amountMinor), note: row.note })) } : {}),
       };
@@ -269,7 +306,12 @@ export function ledgerReadTools(db: PrismaClient, principal: AgentPrincipal): To
           spent: money(item.spentMinor), projected: money(item.projectedMinor), limit: money(item.budget.amountMinor), projected_percent: item.projectedPercentage, alert: `${item.alertTitle}. ${item.alertDetail}`,
         })),
         recurring_awaiting_confirmation: recurringEntries.filter((entry) => entry.active && entry.nextDueOn <= today).map((entry) => ({ id: entry.id, kind: entry.kind, category: category(entry.category), amount: money(entry.amountMinor), due_on: entry.nextDueOn, ...(fullRead ? { note: entry.note } : {}) })),
-        dues_overdue_or_today: dueItems.filter((item) => item.status === "open" && dueUrgency(item, today) !== "later").map((item) => ({ id: item.id, title: item.title, kind: item.kind, person: item.person, remaining: money(dueRemaining(item)), due_on: item.dueOn })),
+        dues_overdue_or_today: (() => {
+          const urgent = dueItems.filter((item) => item.status === "open" && dueUrgency(item, today) !== "later");
+          return fullRead
+            ? urgent.map((item) => ({ id: item.id, title: item.title, kind: item.kind, person: item.person, remaining: money(dueRemaining(item)), due_on: item.dueOn }))
+            : duesByKind(urgent.map((item) => ({ kind: item.kind, amountMinor: dueRemaining(item) })), money);
+        })(),
         // As on the dashboard: the pace-only projection insight is a second, different estimate of `net`, so it is left out.
         insights: insights.filter((item) => item.id !== "projection").map((item) => ({ tone: item.tone, title: item.title, detail: item.detail, amount: item.amountMinor === undefined ? null : money(item.amountMinor) })),
       };

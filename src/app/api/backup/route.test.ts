@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => {
     receiptScan: { deleteMany: deleteMany(), createMany: createMany() },
     budget: { deleteMany: deleteMany(), createMany: createMany() },
     recurringEntry: { deleteMany: deleteMany(), createMany: createMany() },
-    paymentAccount: { deleteMany: deleteMany(), createMany: createMany() },
+    paymentAccount: { deleteMany: deleteMany(), createMany: createMany(), update: vi.fn() },
     savedPlace: { deleteMany: deleteMany(), createMany: createMany() },
     customSubcategory: { deleteMany: deleteMany(), createMany: createMany() },
     customCategory: { deleteMany: deleteMany(), createMany: createMany() },
@@ -57,6 +57,8 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
+vi.mock("server-only", () => ({}));
+vi.mock("../../../lib/password-check", () => ({ confirmPassword: vi.fn(async () => ({ ok: true })), PASSWORD_LOCKED_MESSAGE: "Too many wrong passwords." }));
 vi.mock("../../../lib/auth", () => ({
   auth: { api: { verifyPassword: vi.fn(async () => ({ status: true })) } },
   getAuthenticatedSession: vi.fn(async () => ({ user: { id: "user-1" } })),
@@ -133,7 +135,9 @@ beforeEach(() => {
   mocks.db.customCategory.findMany.mockResolvedValue(categories);
   mocks.db.customSubcategory.findMany.mockResolvedValue(subcategories);
   mocks.db.savedPlace.findMany.mockResolvedValue(places);
-  mocks.db.paymentAccount.findMany.mockResolvedValue(accounts);
+  // The export reads every account; restore asks which backed-up accounts still exist. By default
+  // none do, as when restoring into a fresh ledger.
+  mocks.db.paymentAccount.findMany.mockImplementation(async (args?: { where?: { id?: unknown } }) => args?.where?.id ? [] : accounts);
   mocks.db.accountReconciliation.findMany.mockResolvedValue(reconciliations);
   mocks.db.transaction.findMany.mockResolvedValue(transactions);
   mocks.db.transactionGroup.findMany.mockResolvedValue(groups);
@@ -158,6 +162,18 @@ async function exportThenRestore() {
 }
 
 describe("full backup round trip", () => {
+  it("keeps the ids of accounts the ledger still has, so a household partner's entries stay linked", async () => {
+    mocks.db.paymentAccount.findMany.mockImplementation(async (args?: { where?: { id?: unknown } }) => args?.where?.id ? accounts.map((account) => ({ id: account.id })) : accounts);
+    const { response } = await exportThenRestore();
+    expect(response.status).toBe(200);
+    const { tx } = mocks;
+    expect(tx.paymentAccount.deleteMany).toHaveBeenCalledWith({ where: { userId: "user-1", id: { notIn: accounts.map((account) => account.id) } } });
+    expect(tx.paymentAccount.createMany).not.toHaveBeenCalled();
+    expect(tx.paymentAccount.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "acct-1" } }));
+    expect(restored(tx.transaction)[0].paymentAccountId).toBe("acct-1");
+  });
+
+
   it("brings back every exported column, with relations following the new ids", async () => {
     const { response } = await exportThenRestore();
     expect(response.status).toBe(200);

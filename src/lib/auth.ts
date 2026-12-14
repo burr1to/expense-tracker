@@ -22,6 +22,19 @@ async function sendResetEmail(email: string, url: string) {
   if (!response.ok) throw new Error("Could not send password reset email.");
 }
 
+/** Revokes every agent token and OAuth connection the user has. Returns how many were still active. */
+async function revokeAllAgentAccess(userId: string) {
+  const now = new Date();
+  return getPrisma().$transaction(async (tx) => {
+    const grants = await tx.oAuthGrant.findMany({ where: { userId, revokedAt: null }, select: { id: true } });
+    if (!grants.length) return 0;
+    const grantIds = grants.map((grant) => grant.id);
+    await tx.oAuthGrant.updateMany({ where: { id: { in: grantIds } }, data: { revokedAt: now } });
+    await tx.oAuthToken.updateMany({ where: { grantId: { in: grantIds }, revokedAt: null }, data: { revokedAt: now } });
+    return grants.length;
+  });
+}
+
 export const auth = betterAuth({
   database: prismaAdapter(getPrisma(), { provider: "postgresql" }),
   secret: process.env.BETTER_AUTH_SECRET,
@@ -31,6 +44,12 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => sendResetEmail(user.email, url),
+    // A reset means the old password may be known to someone else, so whatever a session could
+    // have issued goes too: agent tokens and OAuth connections, not only the signed-in devices.
+    onPasswordReset: async ({ user }) => {
+      const revoked = await revokeAllAgentAccess(user.id);
+      await recordActivitySafely(user.id, { action: "password.reset", area: "security", title: "Reset your password", subject: revoked ? `All devices were signed out and ${revoked} agent connection${revoked === 1 ? " was" : "s were"} revoked` : "All devices were signed out" });
+    },
   },
   user: {
     deleteUser: {
@@ -69,8 +88,8 @@ export const auth = betterAuth({
     account: {
       update: {
         after: async (account, context) => {
-          if (context?.path === "/change-password") await recordActivitySafely(account.userId, { action: "password.changed", area: "security", title: "Changed your password", subject: "Other devices were signed out" });
-          else if (context?.path === "/reset-password") await recordActivitySafely(account.userId, { action: "password.reset", area: "security", title: "Reset your password", subject: "All devices were signed out" });
+          // A reset updates the account with updateMany, whose hook gets no row; onPasswordReset logs it.
+          if (context?.path === "/change-password" && account.userId) await recordActivitySafely(account.userId, { action: "password.changed", area: "security", title: "Changed your password", subject: "Other devices were signed out" });
         },
       },
     },
