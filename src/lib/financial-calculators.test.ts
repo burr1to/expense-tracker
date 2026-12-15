@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { averagingWindowLabel, calculateCategoryMonthlyAverages, calculateDebtPayoff, calculateEmergencyFund, calculateEqualSplit, calculateGoalPace, completedMonthsWindow } from "./financial-calculators";
+import { averagingWindowLabel, calculateCategoryMonthlyAverages, calculateEmergencyFund, calculateEqualSplit, calculateGoalPace, completedMonthsWindow } from "./financial-calculators";
 
 describe("financial calculators", () => {
   const history = [
@@ -65,11 +65,6 @@ describe("financial calculators", () => {
       weeklyMinor: 614,
       isComplete: false,
     });
-  });
-
-  it("detects debt payments that do not cover interest", () => {
-    expect(calculateDebtPayoff(100_000, 12, 900)).toMatchObject({ impossible: true, months: 0 });
-    expect(calculateDebtPayoff(100_000, 0, 25_000)).toMatchObject({ impossible: false, months: 4, totalPaidMinor: 100_000, interestMinor: 0 });
   });
 
   it("calculates emergency-fund coverage and shortfall", () => {

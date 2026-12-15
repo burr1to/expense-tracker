@@ -24,13 +24,6 @@ export interface GoalPaceResult {
   isPastDue: boolean;
 }
 
-export interface DebtPayoffResult {
-  months: number;
-  totalPaidMinor: number;
-  interestMinor: number;
-  impossible: boolean;
-}
-
 export interface EmergencyFundResult {
   coveredMonths: number | null;
   targetMinor: number;
@@ -132,29 +125,6 @@ export function calculateGoalPace(targetMinor: number, savedMinor: number, targe
     isComplete: remainingMinor === 0,
     isPastDue,
   };
-}
-
-export function calculateDebtPayoff(principalMinor: number, annualRatePercent: number, monthlyPaymentMinor: number): DebtPayoffResult {
-  const principal = Math.max(0, Math.round(principalMinor));
-  const payment = Math.max(0, Math.round(monthlyPaymentMinor));
-  const monthlyRate = Math.max(0, annualRatePercent) / 1200;
-  if (principal === 0) return { months: 0, totalPaidMinor: 0, interestMinor: 0, impossible: false };
-  if (payment === 0 || (monthlyRate > 0 && payment <= Math.ceil(principal * monthlyRate))) return { months: 0, totalPaidMinor: 0, interestMinor: 0, impossible: true };
-
-  let balance = principal;
-  let months = 0;
-  let totalPaidMinor = 0;
-  let interestMinor = 0;
-  while (balance > 0 && months < 1_200) {
-    const interest = Math.round(balance * monthlyRate);
-    const actualPayment = Math.min(payment, balance + interest);
-    balance = balance + interest - actualPayment;
-    interestMinor += interest;
-    totalPaidMinor += actualPayment;
-    months += 1;
-  }
-
-  return { months, totalPaidMinor, interestMinor, impossible: balance > 0 };
 }
 
 export function calculateEmergencyFund(savingsMinor: number, monthlyEssentialMinor: number, targetMonths: number): EmergencyFundResult {

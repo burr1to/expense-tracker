@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { buildDebtPlan } from "./debt-planner";
-import { calculateDebtPayoff } from "./financial-calculators";
 import type { DueItem, DuePayment } from "../types";
 
 const due = (overrides: Partial<DueItem> = {}): DueItem => ({ id: "d1", userId: "u1", kind: "borrowed", title: "Loan", person: "Bank", amountMinor: 100_000, category: "other", occurredOn: "2026-08-01", dueOn: "2026-09-01", remindOn: null, snoozedUntil: null, note: "", status: "open", annualRatePercent: null, completedOn: null, createdAt: "2026-08-01T00:00:00.000Z", payments: [], receipt: null, ...overrides });
@@ -31,10 +30,7 @@ describe("buildDebtPlan", () => {
     const plan = buildDebtPlan([due({ id: "small", amountMinor: 50_000, dueOn: "2026-09-01" }), due({ id: "big", amountMinor: 100_000, dueOn: "2026-10-01" })], 40_000, "snowball", "2026-08-12");
     expect(plan.entries.map((entry) => entry.monthsToClear)).toEqual([2, 4]);
     expect(plan.monthsToDebtFree).toBe(4);
-    // Paid one at a time with no rollover the second debt would restart from full: 2 + 3 = 5 months.
-    expect(calculateDebtPayoff(100_000, 0, 40_000).months).toBe(3);
-    // With rollover the debts behave like a single pot.
-    expect(plan.monthsToDebtFree).toBe(calculateDebtPayoff(150_000, 0, 40_000).months);
+    // Rollover makes the two debts behave like one pot: ceil(150,000 / 40,000) = 4 months, not 2 + 3 = 5 one at a time.
   });
 
   it("charges no interest when every debt has a null rate", () => {

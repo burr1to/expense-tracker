@@ -1,4 +1,4 @@
-import { ArrowCounterClockwise, ChartPieSlice, CheckCircle, Calculator, CreditCard, HandCoins, MapTrifold, Plus, ShieldCheck, SlidersHorizontal, Target, Trash, WarningCircle } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ChartPieSlice, CheckCircle, Calculator, HandCoins, MapTrifold, Plus, ShieldCheck, SlidersHorizontal, Target, Trash, WarningCircle } from "@phosphor-icons/react";
 import { Checkbox, NumberInput, Select, Slider, TextInput } from "@mantine/core";
 import { addMonths, format, parseISO } from "date-fns";
 import { useContext, useRef, useState, type CSSProperties } from "react";
@@ -6,7 +6,7 @@ import { LedgerWorkspaceContext } from "../context/LedgerWorkspaceContext";
 import { ButtonSpinner } from "../components/ButtonSpinner";
 import { LedgerDatePickerInput as DatePickerInput } from "../components/LedgerDatePickerInput";
 import { calculateAllocationAmounts, minorToMajorInput } from "../lib/allocation-calculator";
-import { averagingWindowLabel, calculateCategoryMonthlyAverages, calculateDebtPayoff, calculateEmergencyFund, calculateEqualSplit, calculateGoalPace, completedMonthsWindow } from "../lib/financial-calculators";
+import { averagingWindowLabel, calculateCategoryMonthlyAverages, calculateEmergencyFund, calculateEqualSplit, calculateGoalPace, completedMonthsWindow } from "../lib/financial-calculators";
 import { getCategory, spendingCategoriesFor } from "../lib/categories";
 import { formatMoney, majorToMinor } from "../lib/currency";
 import { monthKey, todayInput } from "../lib/dates";
@@ -28,7 +28,7 @@ interface BudgetDraft {
   amount: string;
 }
 
-type CalculatorTool = "split" | "goal-pace" | "budgets" | "what-if" | "debt" | "trip" | "runway" | "bills";
+type CalculatorTool = "split" | "goal-pace" | "budgets" | "what-if" | "trip" | "runway" | "bills";
 
 interface CalculatorPageProps {
   currency: CurrencyCode;
@@ -63,7 +63,6 @@ const toolItems: { id: CalculatorTool; label: string; description: string; icon:
   { id: "goal-pace", label: "Goal pace", description: "How much a month?", icon: Target, bg: "#fbe0ec", ink: "#b0386a" },
   { id: "budgets", label: "Smart budgets", description: "From your history", icon: ChartPieSlice, bg: "#dfe6fb", ink: "#3446a8" },
   { id: "what-if", label: "What if", description: "Try a spending change", icon: SlidersHorizontal, bg: "#ece2f8", ink: "#5c2d91" },
-  { id: "debt", label: "Debt payoff", description: "Time and interest", icon: CreditCard, bg: "#fde0e0", ink: "#b23a3a" },
   { id: "trip", label: "Trip or event", description: "A shared budget", icon: MapTrifold, bg: "#d8f1f3", ink: "#11707a" },
   { id: "runway", label: "Emergency fund", description: "How long you'd last", icon: ShieldCheck, bg: "#fdf0c4", ink: "#8a5a00" },
   { id: "bills", label: "Split a bill", description: "Who owes what", icon: HandCoins, bg: "#fde5d4", ink: "#b4531f" },
@@ -87,7 +86,6 @@ export function CalculatorPage({ currency, period: month, transactions, customCa
       {tool === "goal-pace" && <GoalPaceCalculator currency={currency} onSaveGoal={onSaveGoal} />}
       {tool === "budgets" && <SmartBudgetCalculator currency={currency} month={month} transactions={transactions} customCategories={customCategories} onSaveBudgets={onSaveBudgets} />}
       {tool === "what-if" && <WhatIfCalculator currency={currency} transactions={transactions} customCategories={customCategories} goals={goals} />}
-      {tool === "debt" && <DebtCalculator currency={currency} />}
       {tool === "trip" && <TripCalculator currency={currency} onSaveGoal={onSaveGoal} />}
       {tool === "runway" && <EmergencyFundCalculator currency={currency} onSaveGoal={onSaveGoal} />}
       {tool === "bills" && <BillSplitCalculator currency={currency} />}
@@ -276,18 +274,6 @@ function WhatIfCalculator({ currency, transactions, customCategories, goals }: {
       {result.warnings.map((warning) => <div className="calculator-warning" key={warning} role="status"><WarningCircle size={18} /><span>{warning}</span></div>)}
       <p className="calculator-note">This is an estimate built from your average income and spending over {basedOnLabel || "your complete months"}, not a forecast. The current month is left out until it ends. It assumes your income and every other category stay exactly as they were.</p>
     </aside>
-  </section>;
-}
-
-function DebtCalculator({ currency }: { currency: CurrencyCode }) {
-  const [principal, setPrincipal] = useState("");
-  const [rate, setRate] = useState("12");
-  const [payment, setPayment] = useState("");
-  const result = calculateDebtPayoff(majorToMinor(principal), Number(rate) || 0, majorToMinor(payment));
-  const payoffDate = result.months ? format(addMonths(new Date(), result.months), "MMM yyyy") : "—";
-  return <section className="calculator-tool-layout">
-    <article className="calculator-tool-panel"><ToolHeading step="Debt payoff" title="What will this debt cost?" description="Estimate payoff time and interest from the balance, annual rate, and payment you can make each month." /><div className="calculator-form-grid"><NumberInput label={`Current balance in ${currency}`} value={principal} onChange={(value) => setPrincipal(String(value))} placeholder="100,000" min={0} thousandSeparator="," decimalScale={2} /><NumberInput label="Annual interest rate" value={rate} onChange={(value) => setRate(String(value))} placeholder="12" min={0} decimalScale={2} rightSection={<span className="calculator-percent-suffix">%</span>} /><NumberInput label={`Monthly payment in ${currency}`} value={payment} onChange={(value) => setPayment(String(value))} placeholder="10,000" min={0} thousandSeparator="," decimalScale={2} /></div>{result.impossible && <div className="calculator-warning"><WarningCircle size={18} /><span>This payment does not cover the first month’s interest. Increase the payment before relying on this estimate.</span></div>}</article>
-    <aside className="calculator-result-panel"><span className="section-label">Estimated payoff</span><h2>{result.impossible ? "Payment is too low" : result.months ? `${result.months} month${result.months === 1 ? "" : "s"}` : "Enter your debt details"}</h2><div className="calculator-stat-grid"><div className="calculator-stat"><span>Total paid</span><strong className="calculator-money">{result.impossible ? "—" : formatMoney(result.totalPaidMinor, currency)}</strong></div><div className="calculator-stat"><span>Interest</span><strong className="calculator-money">{result.impossible ? "—" : formatMoney(result.interestMinor, currency)}</strong></div><div className="calculator-stat"><span>Payoff around</span><strong>{result.impossible ? "—" : payoffDate}</strong></div></div><p className="calculator-note">Estimate only: lender fees, changing rates, and payment timing can change the real result.</p></aside>
   </section>;
 }
 
