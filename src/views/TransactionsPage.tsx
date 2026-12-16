@@ -190,7 +190,7 @@ export function TransactionsPage({ period: month, currency, transactions, transf
           <Menu.Target><button type="button" id="csv-import-trigger" className="v2-icon-btn" aria-label="More ways to add" disabled={analyzingImport}>{analyzingImport ? <ButtonSpinner /> : <ListPlus size={21} />}</button></Menu.Target>
           <Menu.Dropdown>
             <Menu.Item leftSection={<Plus size={17} />} onClick={() => onAdd(activeOccurredOn())}>Add one entry</Menu.Item>
-            <Menu.Item leftSection={<ListPlus size={17} />} component={Link} href="/transactions/multiple">Add several at once</Menu.Item>
+            <Menu.Item leftSection={<ListPlus size={17} />} onClick={() => workspace?.openAdd()}>Add several at once</Menu.Item>
             <Menu.Item leftSection={<ChatText size={17} />} onClick={() => workspace?.openSms()}>Paste bank SMS</Menu.Item>
             <Menu.Item leftSection={<Camera size={17} />} onClick={() => workspace?.openReceiptScan(activeOccurredOn())}>Scan a receipt</Menu.Item>
             <Menu.Item leftSection={<UploadSimple size={17} />} onClick={() => fileRef.current?.click()}>Import a statement or CSV</Menu.Item>

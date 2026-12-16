@@ -16,7 +16,7 @@ import { onlinePaymentAccounts, paymentAccountLabel } from "../lib/payment-accou
 import { filterTransactionHistory } from "../lib/transaction-history";
 import { toUserMessage } from "../lib/user-messages";
 import type { AccountReconciliation, CalendarSystem, CurrencyCode, CustomCategory, CustomSubcategory, LedgerTransaction, PaymentAccount, TransactionKind } from "../types";
-import { AccountChoice, DateChoice } from "./AddMultiplePage";
+import { AccountChoice, DateChoice } from "../components/BulkEditChoices";
 
 interface EditTransactionsPageProps {
   currency: CurrencyCode;

@@ -3,7 +3,7 @@ import { newClientRequestId } from "./transaction-defaults";
 import { locationFromTransaction } from "./transaction-suggestions";
 import type { LedgerTransaction, PaymentMode, TransactionCategory, TransactionDraft, TransactionKind, TransactionLocationDraft } from "../types";
 
-/** One line of the Add multiple page. Category stays empty until it is chosen or remembered from an earlier entry. */
+/** One line of the Add entries sheet. Category stays empty until it is chosen or remembered from an earlier entry. */
 export interface BatchRow {
   id: string;
   kind: TransactionKind;

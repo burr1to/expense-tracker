@@ -809,14 +809,11 @@ button.v2-row:hover, a.v2-row:hover { background: #f7f8f3; box-shadow: -8px 0 0 
 .v2-sidebar-add { height: 50px; font-size: 15px; box-shadow: 0 6px 14px rgba(36,80,61,.22); }
 .v2-sidebar-add:focus-visible { outline: 2px solid var(--v2-green); outline-offset: 3px; }
 
-/* ---- Add multiple page ---- */
-.multi-option, .multi-chip { min-height: 40px; padding: 0 16px; font-weight: 600; }
+/* ---- Bulk-edit date and account pickers ---- */
+.multi-option { min-height: 40px; padding: 0 16px; font-weight: 600; }
 .multi-option.on { background: var(--v2-green); border-color: var(--v2-green); }
 .multi-option svg { margin-right: 6px; vertical-align: -2px; }
 .multi-select { min-height: 42px; }
-.multi-chip.on { background: var(--v2-green); border-color: var(--v2-green); color: #fff; }
-.multi-place { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.multi-entry { gap: 14px; }
 
 /* ---- Earlier-entry suggestions under the note field ---- */
 .entry-suggest-wrap { position: relative; flex: 1; min-width: 0; }
