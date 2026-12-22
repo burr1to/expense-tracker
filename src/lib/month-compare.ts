@@ -133,6 +133,25 @@ export function compareMonthSpend(transactions: readonly LedgerTransaction[], ac
   };
 }
 
+/** The slice that gathers the small categories, so a ring never has slivers nobody can tap. */
+export const REST_SLICE = "__rest";
+
+export interface SpendSlice { key: string; categories: TransactionCategory[]; minor: number }
+
+/** Where the month's spending went, largest first. Past `limit` slices, the smallest ones (and "other") join one last slice. */
+export function spendSlices(transactions: readonly LedgerTransaction[], start: string, through: string, limit = 6): SpendSlice[] {
+  const totals = new Map<TransactionCategory, number>();
+  for (const transaction of transactions) {
+    if (!isSpend(transaction) || transaction.occurredOn < start || transaction.occurredOn > through) continue;
+    totals.set(transaction.category, (totals.get(transaction.category) ?? 0) + transaction.amountMinor);
+  }
+  const all = [...totals].map(([category, minor]) => ({ key: category as string, categories: [category], minor })).filter((slice) => slice.minor > 0).sort((a, b) => b.minor - a.minor);
+  if (all.length <= limit) return all;
+  const kept = all.filter((slice) => slice.key !== "other").slice(0, limit - 1);
+  const rest = all.filter((slice) => !kept.includes(slice));
+  return [...kept, { key: REST_SLICE, categories: rest.flatMap((slice) => slice.categories), minor: rest.reduce((total, slice) => total + slice.minor, 0) }];
+}
+
 /** Whole days since the most recent entry was logged (by when it was saved, since entries are often logged later). */
 export function daysSinceLastLogged(transactions: readonly Pick<LedgerTransaction, "createdAt">[], today: string, toDay: (instant: string) => string): number | null {
   let latest: string | null = null;

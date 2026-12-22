@@ -29,3 +29,6 @@ export function majorToMinor(value: string): number {
   const parsed = Number.parseFloat(cleaned);
   return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0;
 }
+
+/** An amount without its currency code or paisa, for places where the code would only repeat. */
+export const plainAmount = (minor: number) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(minor / 100));
