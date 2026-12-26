@@ -187,7 +187,7 @@ export function HomePage({ period, calendarSystem, currency, transactions, payme
             <li key={row.budget.id}>
               <button type="button" aria-pressed={whole ? focus === null : focusKey === row.budget.category} onClick={() => whole ? setFocusKey(null) : toggleFocus(row.budget.category)}
                 aria-label={`${label}: ${plain(row.spentMinor)} of ${plain(row.budget.amountMinor)}, ${row.spentPercentage}% used. ${row.alertTitle}.`}>
-                <Gauge value={row.spentMinor} limit={row.budget.amountMinor} ink={BUDGET_INK[row.tone]} mark={isCurrent ? row.elapsedPercentage : undefined}
+                <Gauge percent={row.spentPercentage} ink={BUDGET_INK[row.tone]} mark={isCurrent ? row.elapsedPercentage : undefined}
                   icon={whole ? undefined : <CategoryIcon category={row.budget.category} icon={getCategory(row.budget.category, customCategories).icon} size={20} weight="duotone" />} />
                 <strong>{label}</strong>
                 <span className="amount">{plain(row.spentMinor)} of {plain(row.budget.amountMinor)}</span>
@@ -208,10 +208,10 @@ export function HomePage({ period, calendarSystem, currency, transactions, payme
         {goals.slice(0, 3).map((goal) => (
           <li key={goal.id}>
             <Link href={`${appRoutes.plan}?tab=goals`}>
-              <Gauge value={goal.savedMinor} limit={goal.targetMinor} ink="#2f6b4f" />
+              <Gauge percent={goal.targetMinor > 0 ? Math.floor((goal.savedMinor / goal.targetMinor) * 100) : 0} ink="#2f6b4f" />
               <strong>{goal.name}</strong>
               <span className="amount">{plain(goal.savedMinor)} of {plain(goal.targetMinor)}</span>
-              <small>{goal.savedMinor >= goal.targetMinor ? "Reached" : `${plain(goal.targetMinor - goal.savedMinor)} to go`}</small>
+              <small className="amount">{goal.savedMinor >= goal.targetMinor ? "Reached" : `${plain(goal.targetMinor - goal.savedMinor)} to go`}</small>
             </Link>
           </li>
         ))}
@@ -237,6 +237,8 @@ export function HomePage({ period, calendarSystem, currency, transactions, payme
   const pickedDate = pickedDay === null ? null : addDaysToIso(comparison.start, pickedDay);
   const pickedEntries = pickedDate ? shown.filter((item) => item.occurredOn === pickedDate && item.kind === "expense" && countsAsIncomeOrSpending(item)).sort((a, b) => b.amountMinor - a.amountMinor) : [];
 
+  const hasSpending = [comparison.currentCumulative, comparison.previousCumulative].some((running) => (running.at(-1) ?? 0) > 0);
+
   const hero = (
     <section className="v2-hero" aria-labelledby="v2-spent-label">
       <span id="v2-spent-label" className="v2-hero-label">{focus ? focus.label : isCurrent ? "Spent so far" : "Spent"} · {range}</span>
@@ -244,11 +246,13 @@ export function HomePage({ period, calendarSystem, currency, transactions, payme
       {comparison.previousMinor > 0 || comparison.currentMinor > 0 ? (
         <span className="v2-hero-pill">
           {diff >= 0 ? <ArrowUpRight size={15} weight="bold" /> : <ArrowDownRight size={15} weight="bold" />}
-          {diff === 0 ? `Same as ${previousRange}` : `${formatMoney(Math.abs(diff), currency)}${percent !== null ? ` · ${percent}%` : ""} ${diff > 0 ? "more" : "less"} than ${previousRange}`}
+          {diff === 0 ? `Same as ${previousRange}` : <span><span className="amount">{formatMoney(Math.abs(diff), currency)}</span>{percent !== null ? ` · ${percent}%` : ""} {diff > 0 ? "more" : "less"} than {previousRange}</span>}
         </span>
       ) : <span className="v2-hero-pill">Nothing spent yet</span>}
-      <SlidingTabs<"total" | "daily"> className="hc-mode" label="Chart view" value={chartMode} onChange={setChartMode} options={[{ id: "total", label: "Running total" }, { id: "daily", label: "Each day" }]} />
-      <SpendChart comparison={comparison} label={name} previousLabel={previousName} mode={chartMode} picked={pickedDay} onPick={(day) => setPicked((now) => now?.period === period && now.day === day ? null : { period, day })} />
+      {hasSpending ? <>
+        <SlidingTabs<"total" | "daily"> className="hc-mode" label="Chart view" value={chartMode} onChange={setChartMode} options={[{ id: "total", label: "Running total" }, { id: "daily", label: "Each day" }]} />
+        <SpendChart comparison={comparison} label={name} previousLabel={previousName} mode={chartMode} picked={pickedDay} onPick={(day) => setPicked((now) => now?.period === period && now.day === day ? null : { period, day })} />
+      </> : <p className="v2-empty">Your spending will be drawn here, day by day, once you log it.</p>}
       {pickedDate && (
         <div className="hc-day" role="region" aria-label={`Spending on ${formatLedgerDay(pickedDate, calendarSystem)}`}>
           <header><strong>{formatLedgerDay(pickedDate, calendarSystem)}</strong><span className="amount">{plain(pickedEntries.reduce((total, item) => total + item.amountMinor, 0))} spent</span>
@@ -308,7 +312,7 @@ export function HomePage({ period, calendarSystem, currency, transactions, payme
           })}
         </ul>
       )}
-      <p className="v2-footnote">Strong bar: {range}. Pale bar: {previousRange}.</p>
+      {accountRows.length > 0 && <p className="v2-footnote">Strong bar: {range}. Pale bar: {previousRange}.</p>}
     </section>
   );
 

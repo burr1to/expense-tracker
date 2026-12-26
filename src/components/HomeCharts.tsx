@@ -63,7 +63,9 @@ export function SpendChart({ comparison, label, previousLabel, mode, picked, onP
   const { cursor, handlers } = usePlotCursor({ count: days, resting: picked ?? Math.max(0, last), banded: isDaily, onPick: (day) => { if (day <= last) onPick(day); } });
   const active = cursor ?? picked;
 
-  const peak = niceCeiling(Math.max(...current, ...previous, 0));
+  const highest = Math.max(...current, ...previous, 0);
+  const peak = niceCeiling(highest);
+  const ticks = highest > 0 ? [peak, peak / 2] : [];
   const shareX = (index: number) => isDaily ? (index + 0.5) / days : days <= 1 ? 0 : index / (days - 1);
   const x = (index: number) => shareX(index) * PLOT.width;
   const y = (value: number) => PLOT.floor - (value / peak) * (PLOT.floor - PLOT.top);
@@ -77,7 +79,7 @@ export function SpendChart({ comparison, label, previousLabel, mode, picked, onP
       <div className="hc-plot is-spend" role="slider" tabIndex={0} aria-label={`${isDaily ? "Spending each day" : "Running total by day"}, ${label} against ${previousLabel}. Enter lists the day's entries.`}
         aria-valuemin={1} aria-valuemax={days} aria-valuenow={(active ?? Math.max(0, last)) + 1} aria-valuetext={spoken(active ?? Math.max(0, last))} {...handlers}>
         <svg viewBox={`0 0 ${PLOT.width} ${PLOT.height}`} preserveAspectRatio="none" aria-hidden="true">
-          {[peak, peak / 2].map((tick) => <line key={tick} x1="0" x2={PLOT.width} y1={y(tick)} y2={y(tick)} className="v2-chart-grid" />)}
+          {ticks.map((tick) => <line key={tick} x1="0" x2={PLOT.width} y1={y(tick)} y2={y(tick)} className="v2-chart-grid" />)}
           <line x1="0" x2={PLOT.width} y1={PLOT.floor} y2={PLOT.floor} className="v2-chart-axis" />
           {isDaily ? <>
             {previous.map((value, index) => <rect key={index} className="hc-bar-previous" x={index * slot + slot * 0.1} width={slot * 0.8} y={y(value)} height={PLOT.floor - y(value)} />)}
@@ -88,7 +90,7 @@ export function SpendChart({ comparison, label, previousLabel, mode, picked, onP
             {current.length > 0 && <polyline className="v2-chart-current" points={points(current)} />}
           </>}
         </svg>
-        {[peak, peak / 2].map((tick) => <span key={tick} className="hc-tick amount" style={{ top: pct(y(tick), PLOT.height) }} aria-hidden="true">{compact(tick)}</span>)}
+        {ticks.map((tick) => <span key={tick} className="hc-tick amount" style={{ top: pct(y(tick), PLOT.height) }} aria-hidden="true">{compact(tick)}</span>)}
         {active !== null && <span className="hc-crosshair" style={{ left: pct(shareX(active), 1) }} />}
         {!isDaily && active !== null && active < previous.length && <span className="v2-chart-dot is-previous" style={{ left: pct(shareX(active), 1), top: pct(y(previous[active]), PLOT.height) }} />}
         {!isDaily && last >= 0 && <span className="v2-chart-dot" style={{ left: pct(shareX(Math.min(active ?? last, last)), 1), top: pct(y(current[Math.min(active ?? last, last)]), PLOT.height) }} />}
@@ -97,7 +99,7 @@ export function SpendChart({ comparison, label, previousLabel, mode, picked, onP
             <span className="hc-tip-head">Day {active + 1}{isDaily ? "" : ", so far"}</span>
             {active <= last && <span className="hc-tip-row"><i className="is-current" /><b className="amount">{plain(current[active])}</b>{label}</span>}
             {active < previous.length && <span className="hc-tip-row"><i className="is-previous" /><b className="amount">{plain(previous[active])}</b>{previousLabel}</span>}
-            {!isDaily && active <= last && byDay[active] > 0 && <span className="hc-tip-note">{plain(byDay[active])} spent this day</span>}
+            {!isDaily && active <= last && byDay[active] > 0 && <span className="hc-tip-note amount">{plain(byDay[active])} spent this day</span>}
           </PlotTip>
         )}
       </div>
@@ -144,7 +146,7 @@ export function SpendRing({ slices, selected, onSelect }: { slices: RingSlice[];
       <ul className="hc-where-list">
         {slices.map((slice) => (
           <li key={slice.key}>
-            <button type="button" aria-pressed={selected === slice.key} onClick={() => onSelect(slice.key)} onFocus={() => setPointed(slice.key)} onBlur={() => setPointed(null)} {...point(slice.key)}>
+            <button type="button" aria-pressed={selected === slice.key} onClick={() => onSelect(slice.key)} onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) setPointed(slice.key); }} onBlur={() => setPointed(null)} {...point(slice.key)}>
               <i style={{ background: slice.fill }}>{slice.icon}</i>
               <span>{slice.label}</span>
               <strong className="amount">{plain(slice.minor)}</strong>
@@ -158,8 +160,7 @@ export function SpendRing({ slices, selected, onSelect }: { slices: RingSlice[];
 }
 
 /** A round gauge: how much of a budget or goal is used, with an optional tick for where it should be by now. */
-export function Gauge({ value, limit, ink, mark, icon }: { value: number; limit: number; ink: string; mark?: number; icon?: ReactNode }) {
-  const percent = limit > 0 ? Math.floor((value / limit) * 100) : 0;
+export function Gauge({ percent, ink, mark, icon }: { percent: number; ink: string; mark?: number; icon?: ReactNode }) {
   const radius = 42, turn = 2 * Math.PI * radius;
   const filled = Math.min(1, Math.max(0, percent / 100)) * turn;
   return (
@@ -200,9 +201,9 @@ export function ForecastChart({ forecast, today, formatDay }: { forecast: CashFo
           <PlotTip share={share(cursor)}>
             <span className="hc-tip-head">{cursor === 0 ? "Today" : formatDay(day.date)}</span>
             <span className="hc-tip-row"><i className="is-current" /><b className="amount">{cursor === 0 ? "" : "≈ "}{plain(day.balanceMinor)}</b></span>
-            {day.incomeMinor > 0 && <span className="hc-tip-note">+{plain(day.incomeMinor)} coming in</span>}
-            {day.billsMinor + day.duesMinor > 0 && <span className="hc-tip-note">−{plain(day.billsMinor + day.duesMinor)} bills and dues</span>}
-            {day.paceMinor > 0 && <span className="hc-tip-note">−{plain(day.paceMinor)} everyday spending</span>}
+            {day.incomeMinor > 0 && <span className="hc-tip-note amount">+{plain(day.incomeMinor)} coming in</span>}
+            {day.billsMinor + day.duesMinor > 0 && <span className="hc-tip-note amount">−{plain(day.billsMinor + day.duesMinor)} bills and dues</span>}
+            {day.paceMinor > 0 && <span className="hc-tip-note amount">−{plain(day.paceMinor)} everyday spending</span>}
           </PlotTip>
         </>}
       </div>
