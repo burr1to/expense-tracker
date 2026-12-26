@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CASH_BUCKET, UNASSIGNED_BUCKET, compareMonthSpend, daysSinceLastLogged, spendBucket } from "./month-compare";
+import { CASH_BUCKET, UNASSIGNED_BUCKET, compareMonthSpend, REST_SLICE, daysSinceLastLogged, spendBucket, spendSlices } from "./month-compare";
 import type { LedgerTransaction, PaymentAccount } from "../types";
 
 const account = (id: string, type: PaymentAccount["type"]): PaymentAccount => ({
@@ -103,5 +103,23 @@ describe("accountMonthDetail", () => {
     ]);
     expect(result.categories.map((row) => [row.category, row.currentMinor, row.previousMinor])).toEqual([["shopping", 375_000, 0], ["food", 50_000, 40_000]]);
     expect(result.biggest?.note).toBe("Daraz");
+  });
+});
+
+describe("spendSlices", () => {
+  it("ranks spending in the range and leaves out income and loans", () => {
+    const slices = spendSlices([
+      entry("2026-11-02", 500), entry("2026-11-03", 900, { category: "housing" }), entry("2026-11-04", 100),
+      entry("2026-11-05", 4_000, { category: "loan" }), entry("2026-11-05", 9_000, { kind: "income", category: "salary" }), entry("2026-10-31", 700),
+    ], "2026-11-01", "2026-11-30");
+    expect(slices.map((slice) => [slice.key, slice.minor])).toEqual([["housing", 90_000], ["food", 60_000]]);
+  });
+
+  it("folds the smallest categories together without losing any money", () => {
+    const categories = ["housing", "food", "other", "transport", "utilities", "health"];
+    const slices = spendSlices(categories.map((category, index) => entry("2026-11-02", 600 - index * 100, { category })), "2026-11-01", "2026-11-30", 4);
+    expect(slices.map((slice) => slice.key)).toEqual(["housing", "food", "transport", REST_SLICE]);
+    expect(slices.at(-1)?.categories).toEqual(["other", "utilities", "health"]);
+    expect(slices.reduce((total, slice) => total + slice.minor, 0)).toBe(210_000);
   });
 });

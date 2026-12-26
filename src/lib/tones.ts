@@ -23,6 +23,12 @@ const CATEGORY_TONES: Record<string, Tone> = {
   other: { bg: "#ebeae4", ink: "#5a5e55", pale: "#d9d8cf" },
 };
 
+/** Brighter fills for charts, where a slice is a large shape rather than a small icon. */
+const CATEGORY_FILLS: Record<string, string> = {
+  housing: "#7a5238", food: "#d9622b", transport: "#2f86c9", utilities: "#b98500", shopping: "#d6457f",
+  health: "#b3262b", entertainment: "#7d4cc2", education: "#3d55c9", travel: "#149a9a", other: "#7f8479",
+};
+
 const ACCOUNT_TONES: Record<PaymentAccountType, Tone> = {
   mobile_banking: { bg: "#dde9f7", ink: "#1d5a96", pale: "#c7d8ec" },
   esewa: { bg: "#d9f1dd", ink: "#1f7a35", pale: "#bfe2c6" },
@@ -42,6 +48,10 @@ export function categoryTone(category: TransactionCategory, custom: readonly Cus
   if (known) return known;
   const color = getCategory(category, custom).color;
   return { bg: `color-mix(in srgb, ${color} 16%, white)`, ink: color, pale: `color-mix(in srgb, ${color} 28%, white)` };
+}
+
+export function categoryFill(category: TransactionCategory, custom: readonly CustomCategory[] = []): string {
+  return CATEGORY_FILLS[category] ?? categoryTone(category, custom).ink;
 }
 
 /** Accounts saved as "other" often name a known wallet or bank; read the provider so they still get its colour. */
