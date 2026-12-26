@@ -5,6 +5,7 @@ import { describeDevice, meaningfulIp } from "./activity-log";
 import { recordActivitySafely } from "./activity-recorder";
 import { getPrisma } from "./prisma";
 import { removeStoredReceipts } from "./receipt-storage";
+import { mainDomainResetUrl } from "./reset-link";
 
 async function sendResetEmail(email: string, url: string) {
   if (process.env.NODE_ENV === "development" && !process.env.RESEND_API_KEY) {
@@ -43,7 +44,7 @@ export const auth = betterAuth({
     enabled: true,
     minPasswordLength: 8,
     revokeSessionsOnPasswordReset: true,
-    sendResetPassword: async ({ user, url }) => sendResetEmail(user.email, url),
+    sendResetPassword: async ({ user, url }) => sendResetEmail(user.email, mainDomainResetUrl(url)),
     // A reset means the old password may be known to someone else, so whatever a session could
     // have issued goes too: agent tokens and OAuth connections, not only the signed-in devices.
     onPasswordReset: async ({ user }) => {
