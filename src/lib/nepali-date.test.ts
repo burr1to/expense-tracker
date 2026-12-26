@@ -31,6 +31,18 @@ describe("Bikram Sambat anchors", () => {
   });
 });
 
+describe("BS 2084 month starts", () => {
+  // As published by Hamro Patro. nepali-date-converter 3.4.0 had these a day late.
+  it.each([
+    [3, "2027-06-15"],
+    [5, "2027-08-17"],
+    [6, "2027-09-17"],
+  ])("places day 1 of month %i on %s", (month, iso) => {
+    expect(bsToAd({ year: 2084, month, day: 1 })).toBe(iso);
+    expect(adToBs(iso)).toEqual({ year: 2084, month, day: 1 });
+  });
+});
+
 describe("conversion round trips", () => {
   it("round-trips every month boundary across the supported range", () => {
     for (let year = BS_MIN_YEAR; year < BS_MAX_YEAR; year += 1) {
