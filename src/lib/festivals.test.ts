@@ -128,8 +128,8 @@ describe("festival seasons", () => {
 
 describe("festivalSeasonsFrom", () => {
   it("counts the days until a season opens", () => {
-    // Bhadra 2084: Dashain–Tihar opens on Ashwin 1 (2027-09-18).
-    expect(festivalSeasonsFrom("2027-09-08").find((season) => season.festival.id === "dashain-tihar")).toMatchObject({ bsYear: 2084, daysAway: 10 });
+    // Bhadra 2084: Dashain–Tihar opens on Ashwin 1 (2027-09-17).
+    expect(festivalSeasonsFrom("2027-09-08").find((season) => season.festival.id === "dashain-tihar")).toMatchObject({ bsYear: 2084, daysAway: 9 });
   });
 
   it("lists every open or coming season in start order", () => {
