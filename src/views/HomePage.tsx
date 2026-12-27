@@ -25,6 +25,7 @@ import type { Budget, CalendarSystem, CurrencyCode, CustomCategory, DueItem, Led
 
 /** How far ahead "Up next" looks for bills and dues. */
 const UP_NEXT_DAYS = 7;
+const BUDGET_FILL: Record<BudgetPacingTone, string> = { healthy: "#10b96a", watch: "#f7a600", warning: "#ff7a1a", over: "#f0384a" };
 const BUDGET_INK: Record<BudgetPacingTone, string> = { healthy: "#2f6b4f", watch: "#a65a12", warning: "#b4541f", over: "#a6402f" };
 
 interface HomePageProps {
@@ -187,7 +188,7 @@ export function HomePage({ period, calendarSystem, currency, transactions, payme
             <li key={row.budget.id}>
               <button type="button" aria-pressed={whole ? focus === null : focusKey === row.budget.category} onClick={() => whole ? setFocusKey(null) : toggleFocus(row.budget.category)}
                 aria-label={`${label}: ${plain(row.spentMinor)} of ${plain(row.budget.amountMinor)}, ${row.spentPercentage}% used. ${row.alertTitle}.`}>
-                <Gauge percent={row.spentPercentage} ink={BUDGET_INK[row.tone]} mark={isCurrent ? row.elapsedPercentage : undefined}
+                <Gauge percent={row.spentPercentage} ink={BUDGET_FILL[row.tone]} mark={isCurrent ? row.elapsedPercentage : undefined}
                   icon={whole ? undefined : <CategoryIcon category={row.budget.category} icon={getCategory(row.budget.category, customCategories).icon} size={20} weight="duotone" />} />
                 <strong>{label}</strong>
                 <span className="amount">{plain(row.spentMinor)} of {plain(row.budget.amountMinor)}</span>
@@ -208,7 +209,7 @@ export function HomePage({ period, calendarSystem, currency, transactions, payme
         {goals.slice(0, 3).map((goal) => (
           <li key={goal.id}>
             <Link href={`${appRoutes.plan}?tab=goals`}>
-              <Gauge percent={goal.targetMinor > 0 ? Math.floor((goal.savedMinor / goal.targetMinor) * 100) : 0} ink="#2f6b4f" />
+              <Gauge percent={goal.targetMinor > 0 ? Math.floor((goal.savedMinor / goal.targetMinor) * 100) : 0} ink={BUDGET_FILL.healthy} />
               <strong>{goal.name}</strong>
               <span className="amount">{plain(goal.savedMinor)} of {plain(goal.targetMinor)}</span>
               <small className="amount">{goal.savedMinor >= goal.targetMinor ? "Reached" : `${plain(goal.targetMinor - goal.savedMinor)} to go`}</small>
@@ -270,7 +271,7 @@ export function HomePage({ period, calendarSystem, currency, transactions, payme
         const isRest = slice.key === REST_SLICE;
         const definition = getCategory(slice.key, customCategories);
         return {
-          key: slice.key, minor: slice.minor, label: isRest ? "Everything else" : definition.label, fill: isRest ? "#7f8479" : categoryFill(slice.key, customCategories),
+          key: slice.key, minor: slice.minor, label: isRest ? "Everything else" : definition.label, fill: isRest ? "#8b95a7" : categoryFill(slice.key, customCategories),
           icon: isRest ? <DotsThree size={18} weight="bold" /> : <CategoryIcon category={slice.key} icon={definition.icon} size={18} weight="fill" />,
         };
       })} />
@@ -300,7 +301,7 @@ export function HomePage({ period, calendarSystem, currency, transactions, payme
                   <span className="v2-row-main">
                     <strong>{label}</strong>
                     {(row.currentMinor > 0 || row.previousMinor > 0) && <>
-                      <span className="v2-bar" style={{ width: `${(row.currentMinor / accountPeak) * 100}%`, background: tone.ink }} />
+                      <span className="v2-bar" style={{ width: `${(row.currentMinor / accountPeak) * 100}%`, background: tone.fill }} />
                       <span className="v2-bar" style={{ width: `${(row.previousMinor / accountPeak) * 100}%`, background: tone.pale }} />
                     </>}
                     {row.currentMinor === 0 && row.previousMinor === 0 && <small>Nothing spent either month</small>}
@@ -329,7 +330,7 @@ export function HomePage({ period, calendarSystem, currency, transactions, payme
                   <CategoryTile category={row.category} custom={customCategories} />
                   <span className="v2-row-main">
                     <strong>{getCategory(row.category, customCategories).label}</strong>
-                    <span className="v2-bar" style={{ width: `${(row.currentMinor / changePeak) * 100}%`, background: tone.ink }} />
+                    <span className="v2-bar" style={{ width: `${(row.currentMinor / changePeak) * 100}%`, background: tone.fill }} />
                     <span className="v2-bar" style={{ width: `${(row.previousMinor / changePeak) * 100}%`, background: tone.pale }} />
                     <small className="amount">{plain(row.currentMinor)} vs {plain(row.previousMinor)}</small>
                   </span>

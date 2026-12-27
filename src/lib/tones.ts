@@ -3,8 +3,10 @@ import { getCategory } from "./categories";
 import { CASH_BUCKET } from "./month-compare";
 import type { CustomCategory, PaymentAccount, PaymentAccountType, TransactionCategory } from "../types";
 
-/** A colour pair for an icon tile: a soft background and a strong ink, plus a pale bar for "last month". */
-export interface Tone { bg: string; ink: string; pale: string }
+/** Colours for one category or account: an icon tile (soft background, strong ink) and its chart bars (vivid fill, pale for "last month"). */
+export interface Tone { bg: string; ink: string; pale: string; fill?: string }
+
+const paleOf = (fill: string) => `color-mix(in srgb, ${fill} 38%, white)`;
 
 const CATEGORY_TONES: Record<string, Tone> = {
   salary: { bg: "#d6f0df", ink: "#1f7a45", pale: "#bfe2c6" },
@@ -23,10 +25,15 @@ const CATEGORY_TONES: Record<string, Tone> = {
   other: { bg: "#ebeae4", ink: "#5a5e55", pale: "#d9d8cf" },
 };
 
-/** Brighter fills for charts, where a slice is a large shape rather than a small icon. */
+/** Vivid fills for charts, where a slice or bar is a large shape rather than a small icon. */
 const CATEGORY_FILLS: Record<string, string> = {
-  housing: "#7a5238", food: "#d9622b", transport: "#2f86c9", utilities: "#b98500", shopping: "#d6457f",
-  health: "#b3262b", entertainment: "#7d4cc2", education: "#3d55c9", travel: "#149a9a", other: "#7f8479",
+  salary: "#10b96a", freelance: "#00b894", gift: "#ff5ca8",
+  housing: "#c8702e", food: "#ff6a1f", transport: "#1596f0", utilities: "#f7b500", shopping: "#f23d91",
+  health: "#f0384a", entertainment: "#9146ff", education: "#4263f5", travel: "#00bfc4", loan: "#5c85a0", other: "#8b95a7",
+};
+
+const ACCOUNT_FILLS: Record<PaymentAccountType, string> = {
+  mobile_banking: "#2474f0", esewa: "#35c04a", khalti: "#9146ff", connect_ips: "#1596f0", ime_pay: "#f0384a", cash: "#84c318", other: "#8b95a7",
 };
 
 const ACCOUNT_TONES: Record<PaymentAccountType, Tone> = {
@@ -45,13 +52,14 @@ const ACCOUNT_ICONS: Record<PaymentAccountType, Icon> = {
 
 export function categoryTone(category: TransactionCategory, custom: readonly CustomCategory[] = []): Tone {
   const known = CATEGORY_TONES[category];
-  if (known) return known;
-  const color = getCategory(category, custom).color;
-  return { bg: `color-mix(in srgb, ${color} 16%, white)`, ink: color, pale: `color-mix(in srgb, ${color} 28%, white)` };
+  const color = known?.ink ?? getCategory(category, custom).color;
+  const fill = CATEGORY_FILLS[category] ?? color;
+  const tile = known ?? { bg: `color-mix(in srgb, ${color} 16%, white)`, ink: color };
+  return { bg: tile.bg, ink: tile.ink, fill, pale: paleOf(fill) };
 }
 
 export function categoryFill(category: TransactionCategory, custom: readonly CustomCategory[] = []): string {
-  return CATEGORY_FILLS[category] ?? categoryTone(category, custom).ink;
+  return categoryTone(category, custom).fill ?? CATEGORY_FILLS.other;
 }
 
 /** Accounts saved as "other" often name a known wallet or bank; read the provider so they still get its colour. */
@@ -71,5 +79,5 @@ function effectiveType(account: Pick<PaymentAccount, "type"> & { provider?: stri
 export function accountLook(account: (Pick<PaymentAccount, "type"> & { provider?: string }) | null, bucket?: string): { tone: Tone; icon: Icon } {
   const type: PaymentAccountType | null = account ? effectiveType(account) : bucket === CASH_BUCKET ? "cash" : null;
   if (!type) return { tone: CATEGORY_TONES.other, icon: Question };
-  return { tone: ACCOUNT_TONES[type], icon: ACCOUNT_ICONS[type] };
+  return { tone: { ...ACCOUNT_TONES[type], fill: ACCOUNT_FILLS[type], pale: paleOf(ACCOUNT_FILLS[type]) }, icon: ACCOUNT_ICONS[type] };
 }

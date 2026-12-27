@@ -180,8 +180,8 @@ function PacingTrack({ item, tone, light = false }: { item: BudgetPacing; tone: 
   const upcomingWidth = Math.max(0, Math.min(100 - spentWidth, item.projectedPercentage - item.spentPercentage));
   const showToday = item.elapsedPercentage > 0 && item.elapsedPercentage < 100;
   return <span className={`v2-pace${light ? " is-light" : ""}`} role="img" aria-label={`${item.spentPercentage}% spent${item.upcomingMinor ? `, ${item.projectedPercentage}% with upcoming bills` : ""}${showToday ? `, ${item.elapsedPercentage}% of the period gone` : ""}`}>
-    <span className="is-spent" style={{ width: `${spentWidth}%`, background: light ? undefined : item.tone === "over" ? "var(--v2-up)" : tone.ink }} />
-    <span className="is-upcoming" style={{ width: `${upcomingWidth}%`, color: light ? undefined : tone.ink }} />
+    <span className="is-spent" style={{ width: `${spentWidth}%`, background: light ? undefined : item.tone === "over" ? "#f0384a" : tone.fill ?? tone.ink }} />
+    <span className="is-upcoming" style={{ width: `${upcomingWidth}%`, color: light ? undefined : tone.fill ?? tone.ink }} />
     {showToday && <i style={{ left: `${item.elapsedPercentage}%` }} />}
   </span>;
 }
