@@ -46,7 +46,7 @@ export function ReportsPage({ period: month, currency, transactions, customCateg
   const summary = useMemo(() => summarizeLedger(current, customCategories), [current, customCategories]);
   const expenseCount = useMemo(() => current.reduce((count, item) => count + (item.kind === "expense" && countsAsIncomeOrSpending(item) ? 1 : 0), 0), [current]);
   // Each slice wears its category's own colour, the same one its icon tile uses everywhere else.
-  const categoryData = summary.categories.map((item) => ({ ...item, color: categoryTone(item.category, customCategories).ink }));
+  const categoryData = summary.categories.map((item) => ({ ...item, color: categoryTone(item.category, customCategories).fill }));
   const history = useMemo(() => monthlySeries(transactions, calendarSystem), [calendarSystem, transactions]);
   const milestones = useMemo(() => financialMilestones(transactions, dueItems), [dueItems, transactions]);
   const activeCategory = activeCategoryIndex === null ? undefined : categoryData[activeCategoryIndex];
@@ -122,7 +122,7 @@ export function ReportsPage({ period: month, currency, transactions, customCateg
 
         <section className="v2-card v2-report-history" aria-labelledby="report-history-heading">
           <header className="v2-card-head"><h2 id="report-history-heading">Last six months</h2><span className="v2-chart-keys is-dark"><span><i className="is-in" />In</span><span><i className="is-out" />Out</span></span></header>
-          {history.length ? <div className="v2-history-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={history} barGap={3} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="#eeefe7" /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#5d6b63", fontSize: 12 }} /><YAxis tickFormatter={(value) => formatMoney(Number(value), currency, true).replace(`${currency}`, "").trim()} axisLine={false} tickLine={false} width={42} tick={{ fill: "#5d6b63", fontSize: 11 }} /><Tooltip cursor={{ fill: "#f4f5ef" }} formatter={(value) => formatMoney(Number(value), currency)} contentStyle={{ borderRadius: 12, border: "1px solid #e3e5da" }} /><Bar dataKey="income" name="In" fill="#2f8f5b" radius={[6, 6, 2, 2]} isAnimationActive={false} /><Bar dataKey="expenses" name="Out" fill="#e07a5f" radius={[6, 6, 2, 2]} isAnimationActive={false} /></BarChart></ResponsiveContainer></div> : <p className="v2-empty">Log a few entries to see months side by side.</p>}
+          {history.length ? <div className="v2-history-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={history} barGap={3} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}><CartesianGrid vertical={false} stroke="#eeefe7" /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#5d6b63", fontSize: 12 }} /><YAxis tickFormatter={(value) => formatMoney(Number(value), currency, true).replace(`${currency}`, "").trim()} axisLine={false} tickLine={false} width={42} tick={{ fill: "#5d6b63", fontSize: 11 }} /><Tooltip cursor={{ fill: "#f4f5ef" }} formatter={(value) => formatMoney(Number(value), currency)} contentStyle={{ borderRadius: 12, border: "1px solid #e3e5da" }} /><Bar dataKey="income" name="In" fill="#10b96a" radius={[6, 6, 2, 2]} isAnimationActive={false} /><Bar dataKey="expenses" name="Out" fill="#ff6a45" radius={[6, 6, 2, 2]} isAnimationActive={false} /></BarChart></ResponsiveContainer></div> : <p className="v2-empty">Log a few entries to see months side by side.</p>}
         </section>
       </div>
 
@@ -137,7 +137,7 @@ export function ReportsPage({ period: month, currency, transactions, customCateg
               const { tone } = accountLook(account);
               return <li key={account.id} className="v2-row">
                 <AccountTile account={account} size={38} />
-                <span className="v2-row-main"><strong>{paymentAccountLabel(account)}</strong><span className="v2-progress"><span style={{ width: `${Math.max(0, Math.min(100, percentage))}%`, background: tone.ink }} /></span><small>{percentage}% · checked {formatLedgerDate(account.balanceAsOf, calendarSystem)}</small></span>
+                <span className="v2-row-main"><strong>{paymentAccountLabel(account)}</strong><span className="v2-progress"><span style={{ width: `${Math.max(0, Math.min(100, percentage))}%`, background: tone.fill }} /></span><small>{percentage}% · checked {formatLedgerDate(account.balanceAsOf, calendarSystem)}</small></span>
                 <span className="v2-row-end"><strong className="amount">{plainAmount(account.currentBalanceMinor)}</strong></span>
               </li>;
             })}</ul>

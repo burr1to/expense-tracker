@@ -5,8 +5,8 @@
 .v2-button.is-on-green-ghost:hover:not(:disabled) { background: rgba(255,255,255,.16); }
 .v2-chart-keys.is-dark { display: inline-flex; gap: 12px; color: var(--v2-muted); font-size: 12px; font-weight: 600; }
 .v2-chart-keys.is-dark i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
-.v2-chart-keys.is-dark i.is-in { background: #2f8f5b; }
-.v2-chart-keys.is-dark i.is-out { background: #e07a5f; }
+.v2-chart-keys.is-dark i.is-in { background: #10b96a; }
+.v2-chart-keys.is-dark i.is-out { background: #ff6a45; }
 .v2-reports .is-over, .v2-dues .is-overdue { color: var(--v2-up); }
 @media (max-width: 767px) {
   .v2-reports .v2-eyebrow.is-beside-stepper { display: none; }
