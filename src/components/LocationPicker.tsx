@@ -4,6 +4,7 @@ import { Loader, TextInput } from "@mantine/core";
 import { CaretDown, ClockCounterClockwise, Crosshair, MagnifyingGlass, MapPin, NavigationArrow, X } from "@phosphor-icons/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { KATHMANDU_BOUNDS, KATHMANDU_CENTER, KATHMANDU_MAP_MAX_ZOOM, KATHMANDU_PLACES, addKathmanduLabelMarkers, applyKathmanduMapTheme, isInsideKathmandu, kathmanduMapStyle, nearestKathmanduPlace, pinnedKathmanduLocation } from "../lib/kathmandu-locations";
+import { loadMapLibre } from "../lib/load-maplibre";
 import { savedPlaceIconOptions } from "../lib/saved-places";
 import type { SavedPlace, SavedPlaceDraft, SavedPlaceIconName, TransactionLocationDraft } from "../types";
 import { SavedPlaceIcon } from "./SavedPlaceIcon";
@@ -110,7 +111,7 @@ export function LocationPicker({ open, value, recentLocations, savedPlaces, onCl
     let active = true;
     let removeLabels = () => {};
     let resizeObserver: ResizeObserver | null = null;
-    void import("maplibre-gl").then((module) => {
+    void loadMapLibre().then((module) => {
       if (!active) return;
       mapModule.current = module;
       const initialCandidate = candidateRef.current;
