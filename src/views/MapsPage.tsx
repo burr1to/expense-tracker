@@ -9,6 +9,7 @@ import { SavedPlaceIcon } from "../components/SavedPlaceIcon";
 import { TransactionRow } from "../components/TransactionRow";
 import { allCategoriesFor, countsAsIncomeOrSpending, getCategory } from "../lib/categories";
 import { formatMoney } from "../lib/currency";
+import { loadMapLibre } from "../lib/load-maplibre";
 import { onlinePaymentAccounts, paymentAccountLabel } from "../lib/payment-accounts";
 import { KATHMANDU_BOUNDS, KATHMANDU_CENTER, KATHMANDU_MAP_MAX_ZOOM, addKathmanduLabelMarkers, applyKathmanduMapTheme, kathmanduMapStyle } from "../lib/kathmandu-locations";
 import { transactionPlaceKey } from "../lib/place-spending-trends";
@@ -277,7 +278,7 @@ export function MapsPage({ currency, transactions, customCategories, paymentAcco
     let removeLabels = () => {};
     const savedPlaceMarkers: { marker: import("maplibre-gl").Marker; root: Root }[] = [];
     setMapError(null);
-    void import("maplibre-gl").then((module) => {
+    void loadMapLibre().then((module) => {
       if (!active || !mapNode.current) return;
       const features = located.map((transaction) => ({
         type: "Feature" as const,
