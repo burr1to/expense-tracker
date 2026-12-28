@@ -13,9 +13,9 @@ const mocks = vi.hoisted(() => {
     },
     transaction: { findMany: vi.fn(), findFirst: vi.fn() },
     budget: { findMany: vi.fn() },
-    recurringEntry: { findMany: vi.fn(), findFirstOrThrow: vi.fn(), updateMany: vi.fn() },
+    recurringEntry: { findMany: vi.fn(), findFirstOrThrow: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
     savingsGoal: { findMany: vi.fn() },
-    customCategory: { findMany: vi.fn() },
+    customCategory: { findMany: vi.fn(), findFirst: vi.fn(async () => null) },
     customSubcategory: { findMany: vi.fn() },
     paymentAccount: { findMany: vi.fn(), findFirst: vi.fn(async () => null), findFirstOrThrow: vi.fn() },
     accountReconciliation: { findMany: vi.fn() },
@@ -246,7 +246,7 @@ describe("undoRecurring", () => {
   });
 });
 
-describe("pausing and resuming with saveRecurring", () => {
+describe("saving and pausing with saveRecurring", () => {
   const payload = (active: boolean) => ({ kind: "expense", category: "utilities", amountMinor: 250000, paymentAccountId: "account-1", note: "NEA electricity", tags: [], recurrenceUnit: "month", recurrenceInterval: 1, startOn: "2026-01-07", active });
 
   it("pauses without moving the schedule and logs it as a pause", async () => {
@@ -267,5 +267,18 @@ describe("pausing and resuming with saveRecurring", () => {
 
     expect(mocks.db.recurringEntry.updateMany).toHaveBeenCalledWith({ where: { id: "recurring-1", userId: "user-1" }, data: expect.objectContaining({ active: true, nextDueOn: day("2026-10-07") }) });
     expect(body.activity).toEqual([expect.objectContaining({ action: "recurring.resumed" })]);
+  });
+
+  it("refuses a category that does not exist, but can still pause a schedule whose category was removed", async () => {
+    const unknown = await POST(action("saveRecurring", { ...payload(true), paymentAccountId: null, category: "not-a-category" }));
+
+    expect(unknown.status).toBe(400);
+    expect((await unknown.json()).error).toBe("That category cannot be used for expenses.");
+    expect(mocks.db.recurringEntry.create).not.toHaveBeenCalled();
+
+    mocks.db.recurringEntry.findFirstOrThrow.mockResolvedValueOnce(electricity({ category: "category-removed" }));
+    const paused = await POST(action("saveRecurring", { ...payload(false), paymentAccountId: null, category: "category-removed" }, "recurring-1"));
+
+    expect(paused.status).toBe(200);
   });
 });

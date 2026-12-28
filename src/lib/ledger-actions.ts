@@ -15,7 +15,7 @@ import { KATHMANDU_BOUNDS } from "./kathmandu-locations";
 import { expectedAccountBalanceThrough } from "./account-balances";
 import { asDate, dateOnly, loadLedger, serialize } from "./ledger-snapshot";
 import { CATEGORIES, importedCategoryColor, isLoanCategory, LOAN_CATEGORY_ID, SUBCATEGORIES } from "./categories";
-import { dueOpeningMovement, dueOpeningRequestId, dueRepaymentMovement, isDebtKind } from "./dues";
+import { dueDirection, dueOpeningMovement, dueOpeningRequestId, dueRepaymentMovement, isDebtKind } from "./dues";
 import { linkedLoanSubcategory, linkMakesLoan, openingLinkKind, settlementLinkKind } from "./due-links";
 import { MAX_SPLIT_PEOPLE, samePerson, splitDueDate, splitDueTitle } from "./split-bill";
 import { CATEGORY_ICON_NAMES } from "./category-icons";
@@ -29,7 +29,7 @@ import { GROUP_ASSIGN_LIMIT, groupIconLabel, TRANSACTION_GROUP_ICON_NAMES } from
 import { escapeHtml, sendLedgerEmail } from "./outbound-mail";
 import { sendReminderEmail } from "./reminder-mail";
 import { dateOnlyInTimeZone, firstRecurringOccurrence, latestDueOccurrence, nextRecurringOccurrence, recurrenceLabel } from "./recurrence";
-import type { CategoryIconName, LedgerTransaction, PaymentAccount, RecurrenceUnit } from "../types";
+import type { CategoryIconName, DueKind, LedgerTransaction, PaymentAccount, RecurrenceUnit } from "../types";
 
 
 const locationSchema = z.object({
@@ -208,6 +208,8 @@ const splitBillSchema = z.object({
   if (value.shares.some((share, index) => value.shares.findIndex((other) => samePerson(other.person, share.person)) !== index)) context.addIssue({ code: "custom", path: ["shares"], message: "Each person can appear only once." });
 });
 const isDuplicateRequest = (error: unknown) => typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "P2002";
+/** An update whose conditions no longer matched any row. */
+const isRecordGone = (error: unknown) => typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "P2025";
 const pinSchema = z.string().regex(/^\d{4,6}$/, "PIN must contain 4 to 6 digits.");
 const requestSchema = z.object({ action: z.string(), id: z.string().optional(), payload: z.unknown().optional() });
 
@@ -314,6 +316,13 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
     const assertOwnGroup = async (groupId: string | null | undefined) => {
       if (groupId && !await db.transactionGroup.findFirst({ where: { id: groupId, userId: id }, select: { id: true } })) throw new Error("This group no longer exists. Reload and choose another.");
     };
+    // A record whose category was removed since can still be edited; only a category being chosen now has to exist and fit.
+    const assertCategoryFits = async (kind: "income" | "expense", category: string, saved?: { kind: string; category: string } | null) => {
+      if (saved?.kind === kind && saved.category === category) return;
+      const builtIn = CATEGORIES.find((item) => item.id === category);
+      const allowed = builtIn ? builtIn.kind === kind || builtIn.kind === "both" : Boolean(await db.customCategory.findFirst({ where: { id: category, userId: id, kind: { in: [kind, "both"] } }, select: { id: true } }));
+      if (!allowed) throw new Error(`That category cannot be used for ${kind === "income" ? "income" : "expenses"}.`);
+    };
     const entryLabel = async (entry: { note: string | null; category: string }) => entry.note?.trim() || await categoryLabel(entry.category);
     const kindNoun = (kind: string) => kind === "income" ? "income" : "an expense";
     const assertAccountDatesAreOpen = async (entries: readonly { paymentAccountId: string | null; occurredOn: string; createdAt?: string }[]) => {
@@ -353,6 +362,11 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
         apply: async (tx: Prisma.TransactionClient) => { if (restore) await tx.transaction.updateMany({ where: { id: entry.id, userId: id }, data: { category: LOAN_CATEGORY_ID, subcategory: linkedLoanSubcategory(due.kind, "settlement") } }); },
       };
     };
+    // What a repayment may be was worked out from the due as it was read. Touching the due first makes a simultaneous repayment
+    // wait for this one, then find the due changed and record nothing.
+    const claimDue = async (tx: Prisma.TransactionClient, due: { id: string; updatedAt: Date }) => {
+      await tx.dueItem.update({ where: { id: due.id, status: "open", updatedAt: due.updatedAt }, data: { updatedAt: new Date() } });
+    };
     const validateImportRequest = async (payload: ParsedTransactionImport) => {
       const values = payload.transactions;
       await assertAccountDatesAreOpen(values.map((value) => ({ paymentAccountId: value.paymentAccountId, occurredOn: value.occurredOn })));
@@ -368,7 +382,8 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
       }
       return allowedCategoryIds;
     };
-    const writeImportBatch = async (payload: ParsedTransactionImport, importJobId: string | null = null) => {
+    /** `finish` runs in the same database transaction as the rows, so both are saved or neither is. */
+    const writeImportBatch = async (payload: ParsedTransactionImport, importJobId: string | null = null, finish?: (transaction: Prisma.TransactionClient, created: { createdCategoryIds: string[]; createdSubcategoryIds: string[] }) => Promise<void>) => {
       const values = payload.transactions;
       const allowedCategoryIds = await validateImportRequest(payload);
       return db.$transaction(async (transaction) => {
@@ -430,7 +445,9 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
           locationSource: location?.source ?? null,
           savedPlaceId: null,
         })) });
-        return { createdCategoryIds, createdSubcategoryIds };
+        const created = { createdCategoryIds, createdSubcategoryIds };
+        await finish?.(transaction, created);
+        return created;
       }, { timeout: 15_000 });
     };
     const rollbackImportJob = async (jobId: string, message: string) => {
@@ -471,20 +488,25 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
       try {
         const payload = transactionImportPayloadSchema.parse(job.payload) as ParsedTransactionImport;
         const batch = payload.transactions.slice(job.processedRows, job.processedRows + IMPORT_BATCH_SIZE);
-        const created = await writeImportBatch({ ...payload, transactions: batch }, job.id);
         const processedRows = job.processedRows + batch.length;
         const complete = processedRows >= job.totalRows;
+        let updated = job;
+        // Only the request that moves the progress on keeps its rows, so a batch redone after a crash or a stall is never saved twice.
+        const created = await writeImportBatch({ ...payload, transactions: batch }, job.id, async (transaction, { createdCategoryIds, createdSubcategoryIds }) => {
+          updated = await transaction.importJob.update({ where: { id: job.id, status: "processing", processedRows: job.processedRows }, data: {
+            status: complete ? "completed" : "queued",
+            processedRows,
+            createdCategoryIds: { set: [...job.createdCategoryIds, ...createdCategoryIds] },
+            createdSubcategoryIds: { set: [...job.createdSubcategoryIds, ...createdSubcategoryIds] },
+            lockExpiresAt: null,
+            completedAt: complete ? new Date() : null,
+          } });
+        });
         if (complete) log(async () => ({ action: "transactions.imported", area: "data", entityId: job.id, title: `Imported ${job.totalRows.toLocaleString("en")} transaction${job.totalRows === 1 ? "" : "s"}`, meta: { count: job.totalRows, newCategories: job.createdCategoryIds.length + created.createdCategoryIds.length } }));
-        const updated = await db.importJob.update({ where: { id: job.id }, data: {
-          status: complete ? "completed" : "queued",
-          processedRows,
-          createdCategoryIds: { set: [...job.createdCategoryIds, ...created.createdCategoryIds] },
-          createdSubcategoryIds: { set: [...job.createdSubcategoryIds, ...created.createdSubcategoryIds] },
-          lockExpiresAt: null,
-          completedAt: complete ? new Date() : null,
-        } });
         return serializeImportJob(updated);
       } catch (error) {
+        // Another request already did this batch: its rows stand and this one's were rolled back.
+        if (isRecordGone(error)) return serializeImportJob(await db.importJob.findFirstOrThrow({ where: { id: jobId, userId: id } }));
         const message = error instanceof Error ? error.message : "The import could not be completed.";
         const failed = await rollbackImportJob(job.id, message);
         log(async () => ({ action: "transactions.import_failed", area: "data", entityId: job.id, title: "Import failed and was undone", subject: message, meta: { count: job.totalRows } }));
@@ -502,6 +524,7 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
         await assertAccountDatesAreOpen([{ paymentAccountId: entry.paymentAccountId, occurredOn: entry.occurredOn }]);
         const previous = recordId ? await db.transaction.findFirstOrThrow({ where: { id: recordId, userId: id, deletedAt: null }, select: { paymentAccountId: true, occurredOn: true, createdAt: true, kind: true, category: true, amountMinor: true, note: true, subcategory: true, paymentMode: true, shared: true, locationLabel: true, groupId: true, receiptScanId: true, receipt: { select: { id: true } } } }) : null;
         if (previous) await assertAccountDatesAreOpen([{ paymentAccountId: previous.paymentAccountId, occurredOn: dateOnly(previous.occurredOn)!, createdAt: previous.createdAt.toISOString() }]);
+        await assertCategoryFits(entry.kind, entry.category, previous);
         await assertHouseholdAccount(id, entry.paymentAccountId, entry.shared ?? false);
         await assertOwnGroup(entry.groupId);
         const savedPlaceId = location?.savedPlaceId ?? null;
@@ -664,12 +687,7 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
         const { ids, changes } = bulkTransactionEditSchema.parse(input.payload);
         const existing = await db.transaction.findMany({ where: { id: { in: ids }, userId: id, deletedAt: null }, select: { id: true, kind: true, category: true, subcategory: true, occurredOn: true, createdAt: true, paymentMode: true, paymentAccountId: true, shared: true } });
         if (existing.length !== ids.length) throw new Error("Some of these transactions were changed or removed elsewhere. Reload and try again.");
-        if (changes.category) {
-          const { kind, category } = changes.category;
-          const builtIn = CATEGORIES.find((item) => item.id === category);
-          const allowed = builtIn ? builtIn.kind === kind || builtIn.kind === "both" : Boolean(await db.customCategory.findFirst({ where: { id: category, userId: id, kind: { in: [kind, "both"] } }, select: { id: true } }));
-          if (!allowed) throw new Error(`That category cannot be used for ${kind === "income" ? "income" : "expenses"}.`);
-        }
+        if (changes.category) await assertCategoryFits(changes.category.kind, changes.category.category);
         const payment = changes.payment ? { paymentMode: changes.payment.paymentMode, paymentAccountId: changes.payment.paymentMode === "online" ? changes.payment.paymentAccountId : null } : null;
         // A shared entry may only use an account the household shares, so each sharing state is checked once.
         if (payment?.paymentAccountId) for (const shared of new Set(existing.map((entry) => entry.shared))) await assertHouseholdAccount(id, payment.paymentAccountId, shared);
@@ -864,6 +882,7 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
         if (value.paymentAccountId) await db.paymentAccount.findFirstOrThrow({ where: { id: value.paymentAccountId, userId: id } });
         const schedule = { recurrenceUnit: value.recurrenceUnit, recurrenceInterval: value.recurrenceInterval, anchorDate: value.startOn };
         const existing = recordId ? await db.recurringEntry.findFirstOrThrow({ where: { id: recordId, userId: id } }) : null;
+        await assertCategoryFits(value.kind, value.category, existing);
         const scheduleUnchanged = existing
           && existing.recurrenceUnit === value.recurrenceUnit
           && existing.recurrenceInterval === value.recurrenceInterval
@@ -1350,6 +1369,7 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
           const paid = existing.payments.reduce((sum, payment) => sum + payment.amountMinor, 0);
           if (paid && existing.kind !== value.kind) throw new Error("The due type cannot change after a repayment is recorded.");
           if (value.amountMinor < paid) throw new Error("The total amount cannot be less than the repayments already recorded.");
+          await assertCategoryFits(dueDirection(value.kind), category, { kind: dueDirection(existing.kind as DueKind), category: existing.category });
           const opening = await db.transaction.findFirst({ where: { userId: id, clientRequestId: dueOpeningRequestId(existing.id) }, select: { id: true, kind: true, amountMinor: true, occurredOn: true, paymentAccountId: true, note: true, createdAt: true, deletedAt: true } });
           const live = Boolean(opening && !opening.deletedAt);
           // Left out, a recorded movement keeps its account and follows the new amount and date; "none", "link" or a non-loan type removes it.
@@ -1382,6 +1402,7 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
           return changes.length ? { action: "due.edited", area: "dues", entityId: recordId, title: "Edited a due", subject: value.title, amountMinor: value.amountMinor, changes } : null;
           });
         } else {
+          await assertCategoryFits(dueDirection(value.kind), category);
           const recordMovement = debt && movement !== undefined && writesMovement(movement);
           if (recordMovement) await assertAccountDatesAreOpen([{ paymentAccountId: movementAccountId, occurredOn: movementOn }]);
           const link = await planLink(null);
@@ -1451,6 +1472,7 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
         const settled = paid + amountMinor >= due.amountMinor;
         try {
           await db.$transaction(async (tx) => {
+            await claimDue(tx, due);
             let transactionId: string | null = linked?.entry.id ?? null;
             if (linked) await linked.apply(tx);
             if (addToLedger) {
@@ -1461,7 +1483,7 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
             if (settled) await tx.dueItem.update({ where: { id: due.id }, data: { status: "completed", completedOn: asDate(value.occurredOn) } });
           });
         } catch (error) {
-          if (isDuplicateRequest(error) && await alreadyRecorded()) break;
+          if ((isDuplicateRequest(error) || isRecordGone(error)) && await alreadyRecorded()) break;
           throw error;
         }
         log(async () => ({ action: settled ? "due.settled" : "due.payment_recorded", area: "dues", entityId: due.id, title: settled ? "Settled a due" : "Recorded a repayment", subject: due.title, amountMinor, meta: { addedToLedger: addToLedger, via: addToLedger ? await accountName(accountId) ?? "Cash" : null, linked: linked ? await entryLabel(linked.entry) : null, remainingMinor: Math.max(0, due.amountMinor - paid - amountMinor) } }));
@@ -1487,6 +1509,7 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
         const occurredOn = asDate(value.occurredOn);
         try {
           await db.$transaction(async (tx) => {
+            await claimDue(tx, due);
             let transactionId: string | null = linked?.entry.id ?? null;
             if (linked) await linked.apply(tx);
             if (addToLedger) {
@@ -1497,7 +1520,7 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
             await tx.dueItem.update({ where: { id: due.id }, data: { status: "completed", completedOn: occurredOn, ...(amountMinor !== remaining ? { amountMinor: paid + amountMinor } : {}) } });
           });
         } catch (error) {
-          if (isDuplicateRequest(error) && await alreadyRecorded()) break;
+          if ((isDuplicateRequest(error) || isRecordGone(error)) && await alreadyRecorded()) break;
           throw error;
         }
         log(async () => ({ action: "due.settled", area: "dues", entityId: due.id, title: "Settled a due", subject: due.title, amountMinor, changes: amountMinor !== remaining ? [{ field: "Amount", from: { money: due.amountMinor }, to: { money: paid + amountMinor } }] : [], meta: { addedToLedger: addToLedger, via: addToLedger ? await accountName(accountId) ?? "Cash" : null, linked: linked ? await entryLabel(linked.entry) : null, remainingMinor: 0 } }));

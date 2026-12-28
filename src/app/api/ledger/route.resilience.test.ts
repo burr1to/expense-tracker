@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => {
     budget: { findMany: vi.fn() },
     recurringEntry: { findMany: vi.fn() },
     savingsGoal: { findMany: vi.fn() },
-    customCategory: { findMany: vi.fn() },
+    customCategory: { findMany: vi.fn(), findFirst: vi.fn() },
     customSubcategory: { findMany: vi.fn() },
     paymentAccount: { findMany: vi.fn(), findFirst: vi.fn() },
     accountReconciliation: { findMany: vi.fn() },
@@ -48,6 +48,7 @@ beforeEach(() => {
   db.user.findUniqueOrThrow.mockResolvedValue(user);
   for (const table of [db.transaction, db.budget, db.recurringEntry, db.savingsGoal, db.customCategory, db.customSubcategory, db.paymentAccount, db.accountReconciliation, db.savedPlace, db.accountTransfer, db.dueItem, db.transactionGroup]) table.findMany.mockResolvedValue([]);
   db.transaction.findFirst.mockResolvedValue(null);
+  db.customCategory.findFirst.mockResolvedValue(null);
   db.transaction.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "tx-new", ...data }));
   db.$transaction.mockImplementation(async (callback: (client: typeof db) => unknown) => callback(db));
 });
@@ -125,6 +126,35 @@ describe("saving a new entry exactly once", () => {
     expect(mocks.removeStoredReceipts).toHaveBeenCalledWith(["user-1/old.png", null]);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe("the category of a saved entry", () => {
+  const stored = { id: "tx-1", paymentAccountId: null, occurredOn: new Date("2026-10-06T00:00:00.000Z"), createdAt: new Date(), kind: "expense", category: "category-removed", amountMinor: 40_000, note: "Momo", subcategory: null, paymentMode: "cash", shared: false, locationLabel: null, receiptScanId: null, receipt: null };
+
+  it("refuses a category that does not exist or is for the other kind of entry", async () => {
+    for (const category of ["not-a-category", "salary"]) {
+      const response = await POST(action("saveTransaction", { ...lunch, category }));
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe("That category cannot be used for expenses.");
+    }
+    expect(db.transaction.create).not.toHaveBeenCalled();
+  });
+
+  it("accepts the user's own category, looked up as theirs", async () => {
+    db.customCategory.findFirst.mockResolvedValueOnce({ id: "category-festival" });
+
+    expect((await POST(action("saveTransaction", { ...lunch, category: "category-festival" }))).status).toBe(200);
+    expect(db.customCategory.findFirst).toHaveBeenCalledWith({ where: { id: "category-festival", userId: "user-1", kind: { in: ["expense", "both"] } }, select: { id: true } });
+  });
+
+  it("lets an edit keep a category that has since been removed, but not switch to one", async () => {
+    db.transaction.findFirstOrThrow.mockResolvedValue(stored);
+
+    expect((await POST(action("saveTransaction", { ...lunch, category: "category-removed" }, "tx-1"))).status).toBe(200);
+    expect((await POST(action("saveTransaction", { ...lunch, category: "category-other-removed" }, "tx-1"))).status).toBe(400);
+    expect(db.transaction.update).toHaveBeenCalledTimes(1);
   });
 });
 
