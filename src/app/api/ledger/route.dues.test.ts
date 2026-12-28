@@ -140,6 +140,19 @@ describe("editing a loan", () => {
     expect(db.transaction.update).toHaveBeenCalledWith({ where: { id: "tx-open" }, data: { deletedAt: expect.any(Date) } });
     expect(body.activity).toEqual([expect.objectContaining({ action: "due.edited", changes: expect.arrayContaining([{ field: "Money left from", from: "eSewa", to: "Not recorded" }]) })]);
   });
+
+  it("saves nothing when a repayment changed the loan after it was read", async () => {
+    const readAt = new Date("2026-10-06T08:00:00.000Z");
+    db.dueItem.findFirstOrThrow.mockResolvedValueOnce({ ...existing, updatedAt: readAt });
+    db.transaction.findFirst.mockResolvedValueOnce(opening);
+    db.dueItem.update.mockImplementationOnce(async ({ where }: { where: { updatedAt?: Date } }) => { if (where.updatedAt?.getTime() === readAt.getTime()) throw recordGone(); });
+
+    const response = await POST(action("saveDueItem", { ...lent, amountMinor: 200_000 }, "due-1"));
+
+    expect(response.status).toBe(404);
+    expect((await response.json()).error).toMatch(/changed or deleted on another device/);
+    expect(db.transaction.update).not.toHaveBeenCalled();
+  });
 });
 
 describe("deleteDueItem", () => {
