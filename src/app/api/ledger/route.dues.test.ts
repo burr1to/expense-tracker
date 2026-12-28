@@ -40,6 +40,7 @@ const action = (name: string, payload: unknown, id?: string) => new Request("htt
   body: JSON.stringify({ action: name, payload, id }),
 });
 const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
+const recordGone = () => Object.assign(new Error("No record was found for an update."), { code: "P2025" });
 const duplicateKey = () => Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
 const lentDue = (changes: Record<string, unknown> = {}) => ({ id: "due-1", userId: "user-1", kind: "lent", title: "Bike repair", person: "Ram", category: "loan", amountMinor: 500_000, status: "open", completedOn: null, payments: [] as { amountMinor: number }[], ...changes });
 const esewa = { id: "acct-1", userId: "user-1", shared: false, type: "esewa", provider: "eSewa", label: "" };
@@ -93,6 +94,25 @@ describe("saveDueItem loan movements", () => {
     expect(locked.status).toBe(400);
     expect((await locked.json()).error).toMatch(/approved reconciliation/);
     expect(db.dueItem.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("the category of a bill", () => {
+  const bill = { kind: "payment", title: "NEA electricity", person: "", amountMinor: 250_000, category: "utilities", occurredOn: null, dueOn: "2026-10-31", remindOn: null, note: "", annualRatePercent: null };
+
+  it("must exist and fit the way the money moves", async () => {
+    const unknown = await POST(action("saveDueItem", { ...bill, category: "not-a-category" }));
+    const incoming = await POST(action("saveDueItem", { ...bill, kind: "receivable" }));
+
+    expect([unknown.status, incoming.status]).toEqual([400, 400]);
+    expect((await incoming.json()).error).toBe("That category cannot be used for income.");
+    expect(db.dueItem.create).not.toHaveBeenCalled();
+  });
+
+  it("can stay as it was when the category has since been removed", async () => {
+    db.dueItem.findFirstOrThrow.mockResolvedValueOnce({ ...bill, id: "due-1", userId: "user-1", category: "category-removed", dueOn: day("2026-10-31"), payments: [], linkedTransactionId: null });
+
+    expect((await POST(action("saveDueItem", { ...bill, category: "category-removed", dueOn: "2026-11-05" }, "due-1"))).status).toBe(200);
   });
 });
 
@@ -169,6 +189,38 @@ describe("recordDuePayment", () => {
 
     expect(response.status).toBe(200);
     expect((await response.json()).activity).toEqual([]);
+  });
+
+  it("treats a racing duplicate that already moved the due on as already recorded", async () => {
+    db.dueItem.findFirstOrThrow.mockResolvedValueOnce(lentDue());
+    db.duePayment.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "pay-1" });
+    db.dueItem.update.mockRejectedValueOnce(recordGone());
+
+    const response = await POST(action("recordDuePayment", repayment, "due-1"));
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).activity).toEqual([]);
+  });
+});
+
+describe("two different repayments at the same moment", () => {
+  const readAt = new Date("2026-10-06T08:00:00.000Z");
+  const pay = { addToLedger: true, occurredOn: "2026-10-06", amountMinor: 500_000, clientRequestId: "second-req-01" };
+
+  it("records nothing from the one whose due has changed since it was read", async () => {
+    for (const [name, payload] of [["recordDuePayment", { ...pay, note: "" }], ["completeDueItem", pay]] as const) {
+      vi.clearAllMocks();
+      db.dueItem.findFirstOrThrow.mockResolvedValueOnce(lentDue({ updatedAt: readAt }));
+      db.dueItem.update.mockRejectedValueOnce(recordGone());
+
+      const response = await POST(action(name, payload, "due-1"));
+
+      expect(response.status).toBe(404);
+      expect((await response.json()).error).toMatch(/changed or deleted on another device/);
+      expect(db.dueItem.update).toHaveBeenCalledWith({ where: { id: "due-1", status: "open", updatedAt: readAt }, data: { updatedAt: expect.any(Date) } });
+      expect(db.transaction.create).not.toHaveBeenCalled();
+      expect(db.duePayment.create).not.toHaveBeenCalled();
+    }
   });
 });
 

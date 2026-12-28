@@ -272,7 +272,40 @@ describe("saveReceiptSplit ledger action", () => {
       activity: [expect.objectContaining({ action: "transactions.imported", area: "data", title: "Imported 1 transaction", entityId: "import-1" })],
     });
     expect(mocks.transactionCreateMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ importJobId: "import-1", category: "food" })] });
-    expect(mocks.importJobUpdate).toHaveBeenCalledWith({ where: { id: "import-1" }, data: expect.objectContaining({ status: "completed", processedRows: 1 }) });
+    expect(mocks.importJobUpdate).toHaveBeenCalledWith({ where: { id: "import-1", status: "processing", processedRows: 0 }, data: expect.objectContaining({ status: "completed", processedRows: 1 }) });
+  });
+
+  describe("an import batch and its progress", () => {
+    const job = { id: "import-1", status: "processing", totalRows: 1, processedRows: 0, payload: { newCategories: [], newSubcategories: [], transactions: [split("food", 1250, "Lunch")] }, createdCategoryIds: [], createdSubcategoryIds: [], error: null, lockExpiresAt: null, createdAt: new Date("2026-08-03T04:00:00.000Z"), completedAt: null };
+    const processBatch = () => POST(new Request("http://localhost/api/ledger", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "processImportJob", payload: { jobId: "import-1" } }) }));
+
+    it("are saved in one database transaction, so a crash cannot leave the rows without the progress", async () => {
+      let inTransaction = false;
+      mocks.importJobFindFirst.mockResolvedValue(job);
+      mocks.importJobFindFirstOrThrow.mockResolvedValue(job);
+      mocks.db.$transaction.mockImplementationOnce(async (callback) => {
+        inTransaction = true;
+        try { return await callback(mocks.transactionClient); } finally { inTransaction = false; }
+      });
+      const updatedInside: boolean[] = [];
+      mocks.importJobUpdate.mockImplementationOnce(async () => { updatedInside.push(inTransaction); return { ...job, status: "completed", processedRows: 1 }; });
+
+      expect((await processBatch()).status).toBe(200);
+      expect(updatedInside).toEqual([true]);
+    });
+
+    it("are dropped, without undoing the import, when another request already did the batch", async () => {
+      const done = { ...job, status: "completed", processedRows: 1, completedAt: new Date("2026-08-03T04:00:05.000Z") };
+      mocks.importJobFindFirst.mockResolvedValue(job);
+      mocks.importJobFindFirstOrThrow.mockResolvedValueOnce(job).mockResolvedValueOnce(done);
+      mocks.importJobUpdate.mockRejectedValueOnce(Object.assign(new Error("No record was found for an update."), { code: "P2025" }));
+
+      const response = await processBatch();
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ job: { status: "completed", processedRows: 1, error: null }, activity: [] });
+      expect(mocks.db.$transaction).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("rejects custom subcategories that duplicate a built-in option", async () => {
