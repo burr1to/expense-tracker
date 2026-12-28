@@ -1380,7 +1380,8 @@ export async function runLedgerAction(id: string, body: unknown, options: { orig
           if (target && (!live || moves)) await assertAccountDatesAreOpen([{ paymentAccountId: target.paymentAccountId, occurredOn: movementOn }]);
           const link = await planLink(existing);
           await db.$transaction(async (tx) => {
-            await tx.dueItem.update({ where: { id: existing.id }, data: { ...data, ...linkData(link) } });
+            // Checked against the repayments as they were read, so a due that has changed since is left alone.
+            await tx.dueItem.update({ where: { id: existing.id, updatedAt: existing.updatedAt }, data: { ...data, ...linkData(link) } });
             await applyLink(tx, existing, link);
             if (opening && live && !target) await tx.transaction.update({ where: { id: opening.id }, data: { deletedAt: new Date() } });
             else if (opening && target && (moves || opening.note !== target.note)) await tx.transaction.update({ where: { id: opening.id }, data: { ...target, deletedAt: null } });
